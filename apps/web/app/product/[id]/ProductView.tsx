@@ -30,7 +30,7 @@ export function ProductView({ id }: { id: string }) {
 
           <div className="info">
             <div className="info-row"><span>{t("supplier")}</span><span>{s.name} · ★ {s.rating} · {s.orders} {t("orders")}</span></div>
-            <div className="info-row"><span>{t("weight")}</span><span>{p.weight}</span></div>
+            <div className="info-row"><span>{t("weight")}</span><span>{lang === "ru" || lang === "cy" ? p.weight.replace(/\bkg\b/, "кг").replace(/\bg\b/, "г") : p.weight}</span></div>
             <div className="info-row"><span>🕒</span><span>{t(`ready_${r.key}`, { t: r.time })}</span></div>
             {p.preorder && <div className="info-row"><span>{t("preorder")}</span><span>{t("order_before", { h: s.cutoffHour })}</span></div>}
             <div className="info-row"><span>{t("pickup_point")}</span><span>{point ? l(point.name) : "—"}</span></div>

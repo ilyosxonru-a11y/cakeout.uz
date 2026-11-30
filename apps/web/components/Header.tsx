@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useStore } from "@/lib/store";
+import { LANGS, type Lang } from "@/lib/data";
 
 export function Header() {
   const { t, lang, setLang, count } = useStore();
@@ -20,10 +21,15 @@ export function Header() {
             🛒<span className="hide-sm"> {t("nav_cart")}</span>
             {count > 0 && <span className="badge">{count}</span>}
           </Link>
-          <div className="lang" role="group" aria-label="Language">
-            <button className={lang === "uz" ? "on" : ""} onClick={() => setLang("uz")}>UZ</button>
-            <button className={lang === "ru" ? "on" : ""} onClick={() => setLang("ru")}>RU</button>
-          </div>
+          <label className="lang" title="Language">
+            <span aria-hidden>🌐</span>
+            <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Language / Til / Язык">
+              {LANGS.map((x) => (
+                <option key={x.id} value={x.id}>{x.label} · {x.name}</option>
+              ))}
+            </select>
+            <span className="lang-code" aria-hidden>{LANGS.find((x) => x.id === lang)?.label}</span>
+          </label>
         </nav>
       </div>
     </header>

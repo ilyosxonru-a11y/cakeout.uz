@@ -1,7 +1,15 @@
 // Demo data. In Phase 1 this comes from the backend API.
 
-export type Lang = "uz" | "ru";
-export type L10n = Record<Lang, string>;
+// uz = Uzbek (Latin), cy = Uzbek (Cyrillic), ru = Russian, en = English
+export type Lang = "uz" | "cy" | "ru" | "en";
+export const LANGS: { id: Lang; label: string; name: string; html: string }[] = [
+  { id: "uz", label: "UZ", name: "O'zbekcha", html: "uz-Latn" },
+  { id: "cy", label: "ЎЗ", name: "Ўзбекча", html: "uz-Cyrl" },
+  { id: "ru", label: "RU", name: "Русский", html: "ru" },
+  { id: "en", label: "EN", name: "English", html: "en" },
+];
+/** Uzbek Cyrillic is generated from `uz` (see translit.ts); `cy` overrides it where the auto version is wrong. */
+export type L10n = { uz: string; ru: string; en: string; cy?: string };
 
 export type Region = { id: string; name: L10n };
 export type Category = { id: string; name: L10n; emoji: string };
@@ -40,28 +48,28 @@ export type Product = {
 };
 
 export const regions: Region[] = [
-  { id: "tashkent", name: { uz: "Toshkent", ru: "Ташкент" } },
-  { id: "samarkand", name: { uz: "Samarqand", ru: "Самарканд" } },
-  { id: "bukhara", name: { uz: "Buxoro", ru: "Бухара" } },
-  { id: "fergana", name: { uz: "Farg'ona", ru: "Фергана" } },
+  { id: "tashkent", name: { uz: "Toshkent", ru: "Ташкент", en: "Tashkent" } },
+  { id: "samarkand", name: { uz: "Samarqand", ru: "Самарканд", en: "Samarkand" } },
+  { id: "bukhara", name: { uz: "Buxoro", ru: "Бухара", en: "Bukhara" } },
+  { id: "fergana", name: { uz: "Farg'ona", ru: "Фергана", en: "Fergana" } },
 ];
 
 export const categories: Category[] = [
-  { id: "cakes", name: { uz: "Tortlar", ru: "Торты" }, emoji: "🎂" },
-  { id: "desserts", name: { uz: "Desertlar", ru: "Десерты" }, emoji: "🍰" },
-  { id: "cookies", name: { uz: "Pechenyelar", ru: "Печенье" }, emoji: "🍪" },
-  { id: "national", name: { uz: "Milliy shirinliklar", ru: "Национальные сладости" }, emoji: "🥮" },
+  { id: "cakes", name: { uz: "Tortlar", ru: "Торты", en: "Cakes" }, emoji: "🎂" },
+  { id: "desserts", name: { uz: "Desertlar", ru: "Десерты", en: "Desserts" }, emoji: "🍰" },
+  { id: "cookies", name: { uz: "Pechenyelar", ru: "Печенье", en: "Cookies" }, emoji: "🍪" },
+  { id: "national", name: { uz: "Milliy shirinliklar", ru: "Национальные сладости", en: "Traditional sweets" }, emoji: "🥮" },
 ];
 
 export const points: PickupPoint[] = [
-  { id: "tsh-chilonzor", region: "tashkent", kind: "locker", name: { uz: "Chilonzor metro", ru: "Метро Чиланзар" }, address: { uz: "Chilonzor tumani, metro chiqishi", ru: "Чиланзарский р-н, выход метро" }, lat: 41.2756, lng: 69.2034, hours: "07:00–23:00" },
-  { id: "tsh-yunusobod", region: "tashkent", kind: "locker", name: { uz: "Yunusobod, Mega Planet", ru: "Юнусабад, Mega Planet" }, address: { uz: "Amir Temur ko'chasi", ru: "ул. Амира Темура" }, lat: 41.3672, lng: 69.2869, hours: "09:00–22:00" },
-  { id: "tsh-amir", region: "tashkent", kind: "kiosk", name: { uz: "Amir Temur xiyoboni", ru: "Сквер Амира Темура" }, address: { uz: "Markaz, xiyobon yonida", ru: "Центр, рядом со сквером" }, lat: 41.3111, lng: 69.2797, hours: "08:00–22:00" },
-  { id: "tsh-sergeli", region: "tashkent", kind: "locker", name: { uz: "Sergeli bozori", ru: "Сергелийский базар" }, address: { uz: "Sergeli tumani", ru: "Сергелийский р-н" }, lat: 41.2266, lng: 69.2189, hours: "24/7" },
-  { id: "smk-registan", region: "samarkand", kind: "kiosk", name: { uz: "Registon", ru: "Регистан" }, address: { uz: "Registon ko'chasi", ru: "ул. Регистан" }, lat: 39.6547, lng: 66.9758, hours: "08:00–22:00" },
-  { id: "smk-univ", region: "samarkand", kind: "locker", name: { uz: "Universitet xiyoboni", ru: "Университетский бульвар" }, address: { uz: "Universitet xiyoboni", ru: "Университетский бульвар" }, lat: 39.6508, lng: 66.9597, hours: "24/7" },
-  { id: "bxr-labi", region: "bukhara", kind: "kiosk", name: { uz: "Labi Hovuz", ru: "Ляби-Хауз" }, address: { uz: "Eski shahar", ru: "Старый город" }, lat: 39.7746, lng: 64.4219, hours: "08:00–21:00" },
-  { id: "frg-center", region: "fergana", kind: "locker", name: { uz: "Farg'ona markazi", ru: "Центр Ферганы" }, address: { uz: "Mustaqillik ko'chasi", ru: "ул. Мустакиллик" }, lat: 40.3864, lng: 71.7864, hours: "07:00–23:00" },
+  { id: "tsh-chilonzor", region: "tashkent", kind: "locker", name: { uz: "Chilonzor metro", ru: "Метро Чиланзар", en: "Chilanzar metro" }, address: { uz: "Chilonzor tumani, metro chiqishi", ru: "Чиланзарский р-н, выход метро", en: "Chilanzar district, metro exit" }, lat: 41.2756, lng: 69.2034, hours: "07:00–23:00" },
+  { id: "tsh-yunusobod", region: "tashkent", kind: "locker", name: { uz: "Yunusobod, Mega Planet", ru: "Юнусабад, Mega Planet", en: "Yunusabad, Mega Planet" }, address: { uz: "Amir Temur ko'chasi", ru: "ул. Амира Темура", en: "Amir Temur street" }, lat: 41.3672, lng: 69.2869, hours: "09:00–22:00" },
+  { id: "tsh-amir", region: "tashkent", kind: "kiosk", name: { uz: "Amir Temur xiyoboni", ru: "Сквер Амира Темура", en: "Amir Temur Square" }, address: { uz: "Markaz, xiyobon yonida", ru: "Центр, рядом со сквером", en: "City center, next to the square" }, lat: 41.3111, lng: 69.2797, hours: "08:00–22:00" },
+  { id: "tsh-sergeli", region: "tashkent", kind: "locker", name: { uz: "Sergeli bozori", ru: "Сергелийский базар", en: "Sergeli bazaar" }, address: { uz: "Sergeli tumani", ru: "Сергелийский р-н", en: "Sergeli district" }, lat: 41.2266, lng: 69.2189, hours: "24/7" },
+  { id: "smk-registan", region: "samarkand", kind: "kiosk", name: { uz: "Registon", ru: "Регистан", en: "Registan" }, address: { uz: "Registon ko'chasi", ru: "ул. Регистан", en: "Registan street" }, lat: 39.6547, lng: 66.9758, hours: "08:00–22:00" },
+  { id: "smk-univ", region: "samarkand", kind: "locker", name: { uz: "Universitet xiyoboni", ru: "Университетский бульвар", en: "University Boulevard" }, address: { uz: "Universitet xiyoboni", ru: "Университетский бульвар", en: "University Boulevard" }, lat: 39.6508, lng: 66.9597, hours: "24/7" },
+  { id: "bxr-labi", region: "bukhara", kind: "kiosk", name: { uz: "Labi Hovuz", ru: "Ляби-Хауз", en: "Lyabi-Hauz" }, address: { uz: "Eski shahar", ru: "Старый город", en: "Old town" }, lat: 39.7746, lng: 64.4219, hours: "08:00–21:00" },
+  { id: "frg-center", region: "fergana", kind: "locker", name: { uz: "Farg'ona markazi", ru: "Центр Ферганы", en: "Fergana center" }, address: { uz: "Mustaqillik ko'chasi", ru: "ул. Мустакиллик", en: "Mustakillik street" }, lat: 40.3864, lng: 71.7864, hours: "07:00–23:00" },
 ];
 
 export const suppliers: Supplier[] = [
@@ -73,18 +81,18 @@ export const suppliers: Supplier[] = [
 ];
 
 export const products: Product[] = [
-  { id: "napoleon", supplier: "shirin-uy", category: "cakes", name: { uz: "Napoleon torti", ru: "Торт Наполеон" }, description: { uz: "Yupqa qatlamli xamir va vanilli krem. Oilaviy retsept.", ru: "Тонкие слои теста и ванильный крем. Семейный рецепт." }, price: 185000, weight: "1.2 kg", preorder: true, emoji: "🎂", hue: 38 },
-  { id: "medovik", supplier: "malika-bakes", category: "cakes", name: { uz: "Medovik", ru: "Медовик" }, description: { uz: "Asalli korjlar va smetanali krem.", ru: "Медовые коржи и сметанный крем." }, price: 165000, weight: "1 kg", preorder: true, emoji: "🍯", hue: 30 },
-  { id: "red-velvet", supplier: "malika-bakes", category: "cakes", name: { uz: "Red Velvet", ru: "Красный бархат" }, description: { uz: "Qizil biskvit va krem-pishloq.", ru: "Красный бисквит и крем-сыр." }, price: 210000, weight: "1.3 kg", preorder: true, emoji: "❤️", hue: 350 },
-  { id: "tiramisu", supplier: "shirin-uy", category: "desserts", name: { uz: "Tiramisu (stakanda)", ru: "Тирамису (в стакане)" }, description: { uz: "Maskarpone, qahva va kakao.", ru: "Маскарпоне, кофе и какао." }, price: 38000, weight: "180 g", preorder: false, emoji: "☕", hue: 25 },
-  { id: "cheesecake", supplier: "malika-bakes", category: "desserts", name: { uz: "San-Sebastyan chizkeyki", ru: "Чизкейк Сан-Себастьян" }, description: { uz: "Kuydirilgan ustki qism, kremli ichki.", ru: "Карамелизированный верх, кремовая середина." }, price: 42000, weight: "150 g", preorder: false, emoji: "🍰", hue: 45 },
-  { id: "choco-cookie", supplier: "cookie-lab", category: "cookies", name: { uz: "Shokoladli pechenye (6 dona)", ru: "Шоколадное печенье (6 шт)" }, description: { uz: "Belgiya shokoladi bilan qo'lda pishirilgan.", ru: "Ручная выпечка с бельгийским шоколадом." }, price: 45000, weight: "6 × 60 g", preorder: false, emoji: "🍪", hue: 28 },
-  { id: "oat-cookie", supplier: "cookie-lab", category: "cookies", name: { uz: "Suli pechenyesi (6 dona)", ru: "Овсяное печенье (6 шт)" }, description: { uz: "Suli, mayiz va dolchin.", ru: "Овсянка, изюм и корица." }, price: 36000, weight: "6 × 55 g", preorder: false, emoji: "🌾", hue: 40 },
-  { id: "macarons", supplier: "registon-sweets", category: "cookies", name: { uz: "Makaronlar (12 dona)", ru: "Макаруны (12 шт)" }, description: { uz: "Bodom unidan, 6 xil ta'm.", ru: "Из миндальной муки, 6 вкусов." }, price: 96000, weight: "12 × 15 g", preorder: false, emoji: "🌈", hue: 300 },
-  { id: "pashmak", supplier: "buxoro-halva", category: "national", name: { uz: "Pashmak", ru: "Пашмак" }, description: { uz: "An'anaviy ipaksimon shirinlik.", ru: "Традиционная сладость, тонкая как шёлк." }, price: 28000, weight: "300 g", preorder: false, emoji: "🥮", hue: 48 },
-  { id: "halva", supplier: "buxoro-halva", category: "national", name: { uz: "Buxoro holvasi", ru: "Бухарская халва" }, description: { uz: "Kunjut va yong'oqli holva.", ru: "Халва с кунжутом и орехами." }, price: 52000, weight: "500 g", preorder: false, emoji: "🌰", hue: 35 },
-  { id: "honey-cake-smk", supplier: "registon-sweets", category: "cakes", name: { uz: "Samarqand bayram torti", ru: "Самаркандский праздничный торт" }, description: { uz: "Yong'oq va karamelli to'rt qavatli tort.", ru: "Четырёхъярусный торт с орехами и карамелью." }, price: 260000, weight: "2 kg", preorder: true, emoji: "🎉", hue: 15 },
-  { id: "eclairs", supplier: "cookie-lab", category: "desserts", name: { uz: "Ekler (4 dona)", ru: "Эклеры (4 шт)" }, description: { uz: "Vanil va shokolad kremi bilan.", ru: "С ванильным и шоколадным кремом." }, price: 48000, weight: "4 × 70 g", preorder: false, emoji: "🥐", hue: 20 },
+  { id: "napoleon", supplier: "shirin-uy", category: "cakes", name: { uz: "Napoleon torti", ru: "Торт Наполеон", en: "Napoleon cake" }, description: { uz: "Yupqa qatlamli xamir va vanilli krem. Oilaviy retsept.", ru: "Тонкие слои теста и ванильный крем. Семейный рецепт.", en: "Thin layers of pastry and vanilla cream. A family recipe." }, price: 185000, weight: "1.2 kg", preorder: true, emoji: "🎂", hue: 38 },
+  { id: "medovik", supplier: "malika-bakes", category: "cakes", name: { uz: "Medovik", ru: "Медовик", en: "Honey cake (Medovik)" }, description: { uz: "Asalli korjlar va smetanali krem.", ru: "Медовые коржи и сметанный крем.", en: "Honey sponge layers with sour cream frosting." }, price: 165000, weight: "1 kg", preorder: true, emoji: "🍯", hue: 30 },
+  { id: "red-velvet", supplier: "malika-bakes", category: "cakes", name: { uz: "Red Velvet", ru: "Красный бархат", en: "Red Velvet" }, description: { uz: "Qizil biskvit va krem-pishloq.", ru: "Красный бисквит и крем-сыр.", en: "Red sponge with cream cheese frosting." }, price: 210000, weight: "1.3 kg", preorder: true, emoji: "❤️", hue: 350 },
+  { id: "tiramisu", supplier: "shirin-uy", category: "desserts", name: { uz: "Tiramisu (stakanda)", ru: "Тирамису (в стакане)", en: "Tiramisu (in a cup)" }, description: { uz: "Maskarpone, qahva va kakao.", ru: "Маскарпоне, кофе и какао.", en: "Mascarpone, coffee and cocoa." }, price: 38000, weight: "180 g", preorder: false, emoji: "☕", hue: 25 },
+  { id: "cheesecake", supplier: "malika-bakes", category: "desserts", name: { uz: "San-Sebastyan chizkeyki", ru: "Чизкейк Сан-Себастьян", en: "San Sebastian cheesecake" }, description: { uz: "Kuydirilgan ustki qism, kremli ichki.", ru: "Карамелизированный верх, кремовая середина.", en: "Caramelized top, creamy center." }, price: 42000, weight: "150 g", preorder: false, emoji: "🍰", hue: 45 },
+  { id: "choco-cookie", supplier: "cookie-lab", category: "cookies", name: { uz: "Shokoladli pechenye (6 dona)", ru: "Шоколадное печенье (6 шт)", en: "Chocolate chip cookies (6 pcs)" }, description: { uz: "Belgiya shokoladi bilan qo'lda pishirilgan.", ru: "Ручная выпечка с бельгийским шоколадом.", en: "Hand-baked with Belgian chocolate." }, price: 45000, weight: "6 × 60 g", preorder: false, emoji: "🍪", hue: 28 },
+  { id: "oat-cookie", supplier: "cookie-lab", category: "cookies", name: { uz: "Suli pechenyesi (6 dona)", ru: "Овсяное печенье (6 шт)", en: "Oatmeal cookies (6 pcs)" }, description: { uz: "Suli, mayiz va dolchin.", ru: "Овсянка, изюм и корица.", en: "Oats, raisins and cinnamon." }, price: 36000, weight: "6 × 55 g", preorder: false, emoji: "🌾", hue: 40 },
+  { id: "macarons", supplier: "registon-sweets", category: "cookies", name: { uz: "Makaronlar (12 dona)", ru: "Макаруны (12 шт)", en: "Macarons (12 pcs)" }, description: { uz: "Bodom unidan, 6 xil ta'm.", ru: "Из миндальной муки, 6 вкусов.", en: "Made with almond flour, 6 flavors." }, price: 96000, weight: "12 × 15 g", preorder: false, emoji: "🌈", hue: 300 },
+  { id: "pashmak", supplier: "buxoro-halva", category: "national", name: { uz: "Pashmak", ru: "Пашмак", en: "Pashmak" }, description: { uz: "An'anaviy ipaksimon shirinlik.", ru: "Традиционная сладость, тонкая как шёлк.", en: "A traditional sweet, as fine as silk." }, price: 28000, weight: "300 g", preorder: false, emoji: "🥮", hue: 48 },
+  { id: "halva", supplier: "buxoro-halva", category: "national", name: { uz: "Buxoro holvasi", ru: "Бухарская халва", en: "Bukhara halva" }, description: { uz: "Kunjut va yong'oqli holva.", ru: "Халва с кунжутом и орехами.", en: "Halva with sesame and walnuts." }, price: 52000, weight: "500 g", preorder: false, emoji: "🌰", hue: 35 },
+  { id: "honey-cake-smk", supplier: "registon-sweets", category: "cakes", name: { uz: "Samarqand bayram torti", ru: "Самаркандский праздничный торт", en: "Samarkand celebration cake" }, description: { uz: "Yong'oq va karamelli to'rt qavatli tort.", ru: "Четырёхъярусный торт с орехами и карамелью.", en: "Four-tier cake with walnuts and caramel." }, price: 260000, weight: "2 kg", preorder: true, emoji: "🎉", hue: 15 },
+  { id: "eclairs", supplier: "cookie-lab", category: "desserts", name: { uz: "Ekler (4 dona)", ru: "Эклеры (4 шт)", en: "Éclairs (4 pcs)" }, description: { uz: "Vanil va shokolad kremi bilan.", ru: "С ванильным и шоколадным кремом.", en: "With vanilla and chocolate cream." }, price: 48000, weight: "4 × 70 g", preorder: false, emoji: "🥐", hue: 20 },
 ];
 
 export const supplierById = (id: string) => suppliers.find((s) => s.id === id)!;
@@ -115,5 +123,6 @@ export function readiness(product: Product, now = new Date()): Readiness {
   return now.getHours() < cutoff ? { key: "tomorrow", time: "10:00" } : { key: "dayAfter", time: "10:00" };
 }
 
+const CURRENCY: Record<Lang, string> = { uz: "so'm", cy: "сўм", ru: "сум", en: "UZS" };
 export const formatPrice = (n: number, lang: Lang = "uz") =>
-  n.toLocaleString("ru-RU").replace(/\s/g, " ") + (lang === "ru" ? " сум" : " so'm");
+  n.toLocaleString("ru-RU").replace(/\s/g, " ") + " " + CURRENCY[lang];

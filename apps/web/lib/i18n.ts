@@ -1,4 +1,5 @@
 import type { Lang } from "./data";
+import { toCyrillic } from "./translit";
 
 const dict = {
   uz: {
@@ -149,12 +150,89 @@ const dict = {
     a_nuts: "Орехи",
     a_sesame: "Кунжут",
   },
+  en: {
+    nav_catalog: "Catalog",
+    nav_points: "Pickup points",
+    nav_cart: "Cart",
+    tagline: "Cakes, sweets and handmade cookies — pick them up at a point near you.",
+    hero_cta: "Choose a point",
+    hero_cta2: "Browse the catalog",
+    how_title: "How it works",
+    how_1_t: "Choose a point",
+    how_1_d: "Pick a refrigerated locker or kiosk near your home or office.",
+    how_2_t: "Place an order",
+    how_2_d: "You see products from local bakers who deliver to that point.",
+    how_3_t: "Collect with a code",
+    how_3_d: "When your order is ready, a code arrives via Telegram and SMS — open the locker cell.",
+    popular: "Popular",
+    see_all: "See all",
+    supplier_title: "Are you a baker?",
+    supplier_text: "Join CakeOut and sell across the whole country. We handle orders, payments and delivery.",
+    supplier_cta: "Become a partner",
+    pickup_point: "Pickup point",
+    choose_point: "Choose a pickup point",
+    all_points: "All points",
+    all: "All",
+    no_products: "No products for this point yet.",
+    add: "Add to cart",
+    added: "Added ✓",
+    preorder: "Made to order",
+    in_stock: "In stock",
+    ready_today: "Today from {t}",
+    ready_tomorrow: "Tomorrow from {t}",
+    ready_dayAfter: "In 2 days from {t}",
+    order_before: "Order before {h}:00",
+    supplier: "Baker",
+    orders: "orders",
+    weight: "Weight",
+    not_here: "This product isn't delivered to the selected point.",
+    locker: "Locker",
+    kiosk: "Kiosk",
+    select: "Select",
+    selected: "Selected",
+    cart_empty: "Your cart is empty",
+    to_catalog: "To the catalog",
+    total: "Total",
+    from_supplier: "Baker:",
+    payment: "Payment method",
+    checkout: "Place order",
+    phone: "Phone number",
+    pick_point_first: "Choose a pickup point first",
+    remove: "Remove",
+    success_title: "Order received!",
+    success_text: "When your order is ready, the code will arrive via Telegram and SMS.",
+    your_code: "Pickup code",
+    demo_note: "This is a demo: payment and order are not real.",
+    unavailable_items: "Some products aren't delivered to this point",
+    footer: "Tashkent, Uzbekistan",
+    ingredients: "Ingredients",
+    allergens: "Allergens",
+    nutrition: "Nutrition facts",
+    per_100g: "100 g",
+    per_portion: "1 portion",
+    per_whole: "Whole",
+    kcal: "kcal",
+    protein: "Protein",
+    fat: "Fat",
+    carbs: "Carbs",
+    portions_info: "{n} portions × {g}",
+    kcal_per_portion: "{k} kcal / portion",
+    nutrition_note: "Values are approximate, based on the baker's data.",
+    a_gluten: "Gluten",
+    a_milk: "Milk",
+    a_eggs: "Eggs",
+    a_nuts: "Nuts",
+    a_sesame: "Sesame",
+  },
 } as const;
 
 export type Key = keyof (typeof dict)["uz"];
 
+// Uzbek Cyrillic is generated from the Uzbek Latin texts; put a key here only where the auto version is wrong.
+const cyOverrides: Partial<Record<Key, string>> = {};
+
 export function translate(lang: Lang, key: Key, vars?: Record<string, string | number>): string {
-  let s: string = dict[lang][key];
+  let s: string = lang === "cy" ? cyOverrides[key] ?? dict.uz[key] : dict[lang][key];
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, String(v));
-  return s;
+  return lang === "cy" && !cyOverrides[key] ? toCyrillic(s) : s;
 }

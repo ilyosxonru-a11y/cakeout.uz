@@ -1,8 +1,9 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { Lang, L10n } from "./data";
+import { LANGS, type Lang, type L10n } from "./data";
 import { translate, type Key } from "./i18n";
+import { toCyrillic } from "./translit";
 
 type Cart = Record<string, number>; // productId -> qty
 
@@ -42,7 +43,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = usePersisted<Cart>("co.cart", {});
 
   useEffect(() => {
-    document.documentElement.lang = lang;
+    document.documentElement.lang = LANGS.find((x) => x.id === lang)?.html ?? "uz";
   }, [lang]);
 
   const update = (id: string, fn: (qty: number) => number) =>
@@ -59,7 +60,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     lang,
     setLang,
     t: (key, vars) => translate(lang, key, vars),
-    l: (v) => v[lang],
+    l: (v) => (lang === "cy" ? v.cy ?? toCyrillic(v.uz) : v[lang]),
     pointId,
     setPointId,
     cart,

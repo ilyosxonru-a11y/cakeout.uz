@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { compositions, formatGrams, gramsFor, nutritionFor, type Basis } from "@/lib/composition";
+import { compositions, formatGrams, gramUnit, gramsFor, nutritionFor, type Basis } from "@/lib/composition";
 import { useStore } from "@/lib/store";
 
 export function NutritionPanel({ productId }: { productId: string }) {
@@ -55,9 +55,9 @@ export function NutritionPanel({ productId }: { productId: string }) {
           <span style={{ width: `${(kc / total) * 100}%`, background: "#e0607e" }} />
         </div>
         <div className="macros">
-          <div><i style={{ background: "#7fb7a4" }} />{t("protein")}<b>{n.protein} {lang === "ru" ? "г" : "g"}</b></div>
-          <div><i style={{ background: "#f2b45a" }} />{t("fat")}<b>{n.fat} {lang === "ru" ? "г" : "g"}</b></div>
-          <div><i style={{ background: "#e0607e" }} />{t("carbs")}<b>{n.carbs} {lang === "ru" ? "г" : "g"}</b></div>
+          <div><i style={{ background: "#7fb7a4" }} />{t("protein")}<b>{n.protein} {gramUnit(lang)}</b></div>
+          <div><i style={{ background: "#f2b45a" }} />{t("fat")}<b>{n.fat} {gramUnit(lang)}</b></div>
+          <div><i style={{ background: "#e0607e" }} />{t("carbs")}<b>{n.carbs} {gramUnit(lang)}</b></div>
         </div>
         <p className="demo">{t("nutrition_note")}</p>
       </section>

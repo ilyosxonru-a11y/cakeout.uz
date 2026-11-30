@@ -37,9 +37,11 @@ main { flex: 1; padding-bottom: 64px; }
 .nav a { padding: 8px 12px; border-radius: 999px; font-weight: 500; }
 .nav a:hover, .nav a.active { background: var(--accent-soft); }
 .badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: .75rem; font-weight: 700; }
-.lang { display: flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
-.lang button { padding: 4px 10px; border-radius: 999px; font-size: .85rem; font-weight: 600; color: var(--muted); }
-.lang button.on { background: var(--fg); color: #fff; }
+/* Language menu: a native select laid invisibly over a compact "🌐 UZ ▾" pill */
+.lang { position: relative; display: flex; align-items: center; gap: 4px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: .85rem; font-weight: 700; cursor: pointer; background: var(--surface); }
+.lang::after { content: "▾"; font-size: .7rem; color: var(--muted); }
+.lang:hover { border-color: var(--accent); }
+.lang select { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 
 /* Buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 22px; border-radius: 999px; font-weight: 600; background: var(--accent); color: var(--accent-ink); transition: transform .1s, filter .15s; }
