@@ -1,0 +1,22 @@
+name = "cakeout-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "cakeout"
+# Filled in by `wrangler d1 create cakeout` on first deploy (see README).
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+SITE_ORIGIN = "https://cakeout.uz"
+BOT_USERNAME = "CakeOutUzBot"
+
+# Secrets — set with `wrangler secret put NAME` (never commit them):
+#   BOT_TOKEN              token from @BotFather
+#   WEBHOOK_SECRET         any long random string; Telegram sends it back on each webhook call
+#   SESSION_SECRET         any long random string; signs login sessions
+#   PAYMENT_TOKEN_CLICK    from @BotFather → Payments → Click (after merchant setup)
+#   PAYMENT_TOKEN_PAYME    from @BotFather → Payments → Payme
+#   ADMIN_TG_IDS           comma-separated Telegram user ids with admin rights
