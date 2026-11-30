@@ -1,10 +1,19 @@
-// Telegram setup for CakeOut. Flip `live` to true for each account once it exists;
-// until then the buttons show a "coming soon" toast instead of opening a dead link.
+// Telegram setup for CakeOut. Buttons for an account that isn't `live` show a "coming soon"
+// toast instead of opening a dead link.
+// Channel and group are private for now (invite links). To make them public: in Telegram open
+// the chat → Edit → Channel/Group type → Public → set the username, then put it in `username`.
 export const TG = {
-  bot: { username: "CakeOutUzBot", live: false },     // sign-in, orders, payments (Click / Payme / Uzum)
-  channel: { username: "cakeout_uz", live: false },   // news and promotions
-  group: { username: "cakeout_chat", live: false },   // reviews, questions, discussion
-  miniAppName: "app",                                  // set in @BotFather → /newapp → short name
+  bot: { username: "CakeOutUzBot", live: true },       // Login Widget (domain cakeout.uz) + menu button opens the site
+  channel: { username: "", invite: "https://t.me/+1aYi7GnKnIFhNmU1", title: "CakeOut", live: true },
+  group: { username: "", invite: "https://t.me/+bqhqeOG81WAwZmFl", title: "CakeOut — Chat", live: true },
+  // Orders/payments need the Phase 1 backend (bot server + Click/Payme/Uzum via Telegram Payments).
+  payments: { live: false },
+};
+
+/** "@username" when public, otherwise the chat title. */
+export const tgLabel = (target: "bot" | "channel" | "group") => {
+  const a = TG[target];
+  return a.username ? `@${a.username}` : (a as { title: string }).title;
 };
 
 export type TgTarget = "bot" | "channel" | "group" | "miniapp";
@@ -12,8 +21,11 @@ export type TgTarget = "bot" | "channel" | "group" | "miniapp";
 /** A t.me link. `start` must be ≤ 64 chars of [A-Za-z0-9_-] (Telegram deep-link rule). */
 export function tgUrl(target: TgTarget, start?: string): string {
   const q = start ? `?start${target === "miniapp" ? "app" : ""}=${start.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64)}` : "";
-  if (target === "miniapp") return `https://t.me/${TG.bot.username}/${TG.miniAppName}${q}`;
-  return `https://t.me/${TG[target].username}${q}`;
+  // The bot's menu button opens cakeout.uz as the Mini App, so the Mini App link is the bot chat.
+  if (target === "miniapp") return `https://t.me/${TG.bot.username}`;
+  if (target === "bot") return `https://t.me/${TG.bot.username}${q}`;
+  const a = TG[target];
+  return a.username ? `https://t.me/${a.username}` : a.invite;
 }
 
 export const tgLive = (target: TgTarget) => (target === "miniapp" ? TG.bot.live : TG[target].live);

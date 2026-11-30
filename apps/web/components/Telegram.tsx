@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "@/lib/store";
-import { openTelegram, TG, tgLive, tgUrl, type TgTarget } from "@/lib/telegram";
+import { openTelegram, TG, tgLabel, tgLive, tgUrl, type TgTarget } from "@/lib/telegram";
 import { Icon } from "./Icon";
 
 export function TelegramLogo({ size = 20 }: { size?: number }) {
@@ -127,8 +127,8 @@ export function TelegramHub() {
   const { t } = useStore();
   const items: { target: TgTarget; icon: "cart" | "send" | "chef"; title: string; desc: string; btn: string; handle: string }[] = [
     { target: "miniapp", icon: "cart", title: t("tg_app_t"), desc: t("tg_app_d"), btn: t("tg_app_btn"), handle: `@${TG.bot.username}` },
-    { target: "channel", icon: "send", title: t("tg_channel_t"), desc: t("tg_channel_d"), btn: t("tg_channel_btn"), handle: `@${TG.channel.username}` },
-    { target: "group", icon: "chef", title: t("tg_group_t"), desc: t("tg_group_d"), btn: t("tg_group_btn"), handle: `@${TG.group.username}` },
+    { target: "channel", icon: "send", title: t("tg_channel_t"), desc: t("tg_channel_d"), btn: t("tg_channel_btn"), handle: tgLabel("channel") },
+    { target: "group", icon: "chef", title: t("tg_group_t"), desc: t("tg_group_d"), btn: t("tg_group_btn"), handle: tgLabel("group") },
   ];
   return (
     <div className="tg-hub">

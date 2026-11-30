@@ -78,7 +78,7 @@ export function ProductView({ id }: { id: string }) {
               <div className="empty-ico" style={{ width: 56, height: 56 }}><Icon name="star" size={24} /></div>
               <p className="muted">{t("reviews_empty")}</p>
             </div>
-            <TgLink target="bot" start={`review_${p.id}`} className="btn tg block"><TelegramLogo size={20} /> {t("review_btn")}</TgLink>
+            <TgLink target="group" className="btn tg block"><TelegramLogo size={20} /> {t("review_btn")}</TgLink>
           </section>
         </div>
       </div>

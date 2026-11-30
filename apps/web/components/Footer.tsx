@@ -6,7 +6,7 @@ import { regions } from "@/lib/data";
 import { BrandMark } from "./Header";
 import { Icon } from "./Icon";
 import { TgLink } from "./Telegram";
-import { TG } from "@/lib/telegram";
+import { TG, tgLabel } from "@/lib/telegram";
 
 export function Footer() {
   const { t, l } = useStore();
@@ -39,9 +39,9 @@ export function Footer() {
             <h4>{t("footer_contact")}</h4>
             <ul>
               <li><TgLink target="bot"><Icon name="send" size={14} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} />@{TG.bot.username}</TgLink></li>
-              <li><TgLink target="channel">{t("tg_channel_t")} · @{TG.channel.username}</TgLink></li>
-              <li><TgLink target="group">{t("tg_group_t")} · @{TG.group.username}</TgLink></li>
-              <li><TgLink target="bot" start="partner">{t("supplier_cta")}</TgLink></li>
+              <li><TgLink target="channel">{t("tg_channel_t")} · {tgLabel("channel")}</TgLink></li>
+              <li><TgLink target="group">{t("tg_group_t")} · {tgLabel("group")}</TgLink></li>
+              <li><TgLink target="group">{t("supplier_cta")}</TgLink></li>
             </ul>
           </div>
         </div>

@@ -117,7 +117,7 @@ export default function CartPage() {
               const code = String(Math.floor(100000 + Math.random() * 900000));
               // Phase 1: the backend saves the order first; the bot then sends a Click/Payme/Uzum
               // invoice for it (Telegram Payments) and confirms back to the site.
-              if (TG.bot.live) openTelegram(tgUrl("bot", `pay_${code}_${pay.toLowerCase()}`));
+              if (TG.payments.live) openTelegram(tgUrl("bot", `pay_${code}_${pay.toLowerCase()}`));
               else showToast(t("tg_soon"));
               setDone({ code, point: point ? l(point.name) : "" });
               clear();

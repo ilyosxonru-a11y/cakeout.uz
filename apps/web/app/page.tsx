@@ -6,7 +6,7 @@ import { useStore } from "@/lib/store";
 import { Photo, ProductCard } from "@/components/ProductCard";
 import { Icon, type IconName } from "@/components/Icon";
 import { PointsExplorer } from "@/components/PointsExplorer";
-import { TelegramHub } from "@/components/Telegram";
+import { TelegramHub, TgLink } from "@/components/Telegram";
 
 const STEP_ICONS: IconName[] = ["pin", "cart", "ticket"];
 
@@ -106,7 +106,7 @@ export default function Home() {
             <div className="eyebrow" style={{ color: "#f3a3b6" }}>CakeOut Partners</div>
             <h2>{t("supplier_title")}</h2>
             <p>{t("supplier_text")}</p>
-            <a className="btn" href="https://t.me/" rel="noopener">{t("supplier_cta")} <Icon name="arrow" size={18} /></a>
+            <TgLink target="group" className="btn">{t("supplier_cta")} <Icon name="arrow" size={18} /></TgLink>
           </div>
           <div className="cta-photo">
             <Photo id="1583338917451-face2751d8d5" alt="" w={720} h={540} />
