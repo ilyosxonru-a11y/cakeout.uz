@@ -15,6 +15,7 @@ export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
 
   useEffect(() => {
     let cancelled = false;
+    let ro: ResizeObserver | undefined;
     import("leaflet").then((L) => {
       if (cancelled || !el.current || map.current) return;
       map.current = L.map(el.current).setView([41.0, 66.5], 6);
@@ -24,11 +25,13 @@ export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
       }).addTo(map.current);
       layer.current = L.layerGroup().addTo(map.current);
       draw(L);
-      // Fix the grey strip when the container settles after first paint.
-      setTimeout(() => map.current?.invalidateSize(), 100);
+      // Re-measure whenever the container size changes (fixes grey, untiled strips).
+      ro = new ResizeObserver(() => map.current?.invalidateSize());
+      ro.observe(el.current);
     });
     return () => {
       cancelled = true;
+      ro?.disconnect();
       map.current?.remove();
       map.current = null;
     };
