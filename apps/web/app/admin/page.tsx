@@ -172,7 +172,7 @@ function Owners() {
                   <b>{l(p.name)}</b>
                   {p.owner_name ? <span className="payout-summary">{p.owner_name} · <PayoutSummary p={p.owner_payout} /></span> : <span className="meta">{t("adm_owner_none")}</span>}
                 </div>
-                <button className="btn ghost small" onClick={() => { setEditing(editing === p.id ? null : p.id); setName(p.owner_name ?? ""); }}>{p.owner_name ? t("po_change") : t("pd_add")}</button>
+                <button className="btn ghost small" onClick={() => { setEditing(editing === p.id ? null : p.id); setName(p.owner_name ?? ""); }}>{p.owner_name ? t("po_change") : t("adm_owner_add")}</button>
               </div>
               {editing === p.id && (
                 <div style={{ marginTop: 10 }}>
