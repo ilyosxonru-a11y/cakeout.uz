@@ -1,0 +1,22 @@
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./apps/web:/srv/web:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  # Later: the Telegram bot / backend service, e.g.
+  # bot:
+  #   build: ./apps/bot
+  #   env_file: .env
+  #   restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
