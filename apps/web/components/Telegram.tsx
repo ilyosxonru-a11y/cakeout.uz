@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useStore } from "@/lib/store";
 import { openTelegram, TG, tgLabel, tgLive, tgUrl, type TgTarget } from "@/lib/telegram";
 import { Icon } from "./Icon";
@@ -96,7 +97,7 @@ export function SignIn() {
         <TelegramLogo size={18} />
         <span className="tg-btn-label">{t("tg_signin")}</span>
       </button>
-      {open && (
+      {open && createPortal(
         <div className="modal-back" onClick={() => setOpen(false)}>
           <div className="modal" role="dialog" aria-modal="true" aria-label={t("tg_signin_t")} onClick={(e) => e.stopPropagation()}>
             <button className="icon-btn modal-x" onClick={() => setOpen(false)} aria-label="Close"><Icon name="close" size={18} /></button>
@@ -105,7 +106,9 @@ export function SignIn() {
             <p className="muted">{t("tg_signin_d")}</p>
             <div ref={widget} className="tg-widget" />
           </div>
-        </div>
+        </div>,
+        // Render at <body> level: the sticky header's backdrop-filter would otherwise trap the overlay.
+        document.body,
       )}
     </>
   );
