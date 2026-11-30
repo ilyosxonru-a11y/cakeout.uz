@@ -5,6 +5,7 @@ import { LANGS, type Lang, type L10n } from "./data";
 import { translate, type Key } from "./i18n";
 import { toCyrillic } from "./translit";
 import { miniAppUser, type TgUser } from "./telegram";
+import { api, apiEnabled, loadCatalog, setToken, type ApiUser } from "./api";
 
 type Cart = Record<string, number>; // productId -> qty
 
@@ -24,7 +25,16 @@ type Store = {
   setUser: (u: TgUser | null) => void;
   toast: string | null;
   showToast: (msg: string) => void;
+  /** Sign in with data from the Telegram Login Widget (verified by the API when it's enabled). */
+  signInWidget: (data: TgUser & Record<string, unknown>) => Promise<void>;
+  signOut: () => void;
+  /** Bumped when the live catalog arrives, so everything re-renders. */
+  catalogVersion: number;
 };
+
+export const fromApiUser = (u: ApiUser): TgUser => ({
+  id: u.tg_id, first_name: u.first_name, last_name: u.last_name ?? undefined, username: u.username ?? undefined, photo_url: u.photo_url ?? undefined, role: u.role,
+});
 
 const Ctx = createContext<Store | null>(null);
 
@@ -55,11 +65,46 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   };
 
+  const [catalogVersion, setCatalogVersion] = useState(0);
+
+  // Live catalog from the API (demo data stays if the API is off or unreachable).
+  useEffect(() => {
+    if (!apiEnabled) return;
+    loadCatalog().then(() => setCatalogVersion((v) => v + 1)).catch((e) => console.warn("catalog", e));
+  }, []);
+
   // Opened as the Telegram Mini App: sign in automatically with the Telegram account.
   useEffect(() => {
-    miniAppUser().then((u) => u && setUser(u));
+    miniAppUser().then(async (m) => {
+      if (!m) return;
+      if (!apiEnabled) return setUser(m.user);
+      try {
+        const r = await api<{ token: string; user: ApiUser }>("/auth/webapp", { body: { initData: m.initData } });
+        setToken(r.token);
+        setUser(fromApiUser(r.user));
+      } catch (e) {
+        console.warn("webapp auth", e);
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Refresh the signed-in user's role (e.g. just approved as a partner); drop a dead session.
+  useEffect(() => {
+    if (!apiEnabled || !localStorage.getItem("co.token")) return;
+    api<{ user: ApiUser }>("/me")
+      .then((r) => setUser(fromApiUser(r.user)))
+      .catch((e) => { if (e?.status === 401) { setToken(null); setUser(null); } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const signInWidget = async (data: TgUser & Record<string, unknown>) => {
+    if (!apiEnabled) return setUser({ id: data.id, first_name: data.first_name, last_name: data.last_name, username: data.username, photo_url: data.photo_url });
+    const r = await api<{ token: string; user: ApiUser }>("/auth/telegram", { body: data });
+    setToken(r.token);
+    setUser(fromApiUser(r.user));
+  };
+  const signOut = () => { setToken(null); setUser(null); };
 
   useEffect(() => {
     document.documentElement.lang = LANGS.find((x) => x.id === lang)?.html ?? "uz";
@@ -91,6 +136,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setUser,
     toast,
     showToast,
+    signInWidget,
+    signOut,
+    catalogVersion,
   };
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;

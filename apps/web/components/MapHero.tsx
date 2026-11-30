@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState } from "react";
-import { formatPrice, photoUrl, pointById, points, productsForPoint, readiness, regions } from "@/lib/data";
+import { formatPrice, photoUrl, pointById, points, productHref, productsForPoint, readiness, regions } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { Icon } from "./Icon";
 
@@ -44,11 +44,11 @@ export function MapHero() {
           const r = readiness(p);
           return (
             <div className="mp-item" key={p.id}>
-              <Link href={`/product/${p.id}/`} className="mp-photo">
+              <Link href={productHref(p.id)} className="mp-photo">
                 <img src={photoUrl(p.photo, 120, 120)} srcSet={`${photoUrl(p.photo, 240, 240)} 2x`} alt={l(p.name)} loading="lazy" width={60} height={60} />
               </Link>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <Link href={`/product/${p.id}/`}><b>{l(p.name)}</b></Link>
+                <Link href={productHref(p.id)}><b>{l(p.name)}</b></Link>
                 <span className="meta"><Icon name="clock" size={13} />{t(`ready_${r.key}`, { t: r.time })}</span>
                 <span className="mp-price">{formatPrice(p.price, lang)}</span>
               </div>

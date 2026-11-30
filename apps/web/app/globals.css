@@ -494,3 +494,41 @@ section { margin-top: 72px; }
 
 .mp-points, .mp-list { grid-template-columns: minmax(0, 1fr); }
 .mp-point, .mp-item { min-width: 0; width: 100%; }
+.user-pop a { padding: 8px 10px; border-radius: 8px; font-weight: 600; color: var(--ink-2); }
+.user-pop a:hover { background: var(--sand); }
+
+/* ───────────── Orders, partner dashboard, admin ───────────── */
+.orders { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); align-items: start; }
+.order { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px; display: grid; gap: 8px; }
+.order-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.order-head b { font-family: var(--font-serif); font-size: 1.15rem; letter-spacing: .04em; }
+.order-items { list-style: none; display: grid; gap: 2px; color: var(--ink-2); font-size: .92rem; }
+.order-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.order-ticket { position: static; animation: none; width: 100%; margin-top: 6px; box-shadow: none; border: 1px solid var(--line); }
+.status { padding: 3px 10px; border-radius: 999px; font-size: .76rem; font-weight: 700; background: var(--sand); color: var(--ink-2); white-space: nowrap; }
+.status.st-awaiting_payment, .status.ss-new { background: var(--honey-soft); color: #8a5a14; }
+.status.st-paid, .status.st-preparing, .status.ss-accepted { background: var(--tg-soft); color: var(--tg-dark); }
+.status.st-ready, .status.st-picked_up, .status.ss-ready, .status.ss-handed_over { background: var(--pist-soft); color: var(--pist); }
+.status.st-cancelled, .status.st-refunded, .status.ss-rejected { background: var(--rasp-soft); color: var(--rasp); }
+.pd { display: grid; gap: 18px; }
+.pd-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pd-head h2 { font-size: 1.5rem; }
+.pd-tabs { margin: 0; min-width: 300px; }
+.pd-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.pd-form { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 24px; display: grid; gap: 14px; max-width: 760px; }
+.pd-form h2 { font-size: 1.4rem; }
+.pd-form label { display: grid; gap: 6px; font-size: .86rem; font-weight: 600; }
+.pd-form input, .pd-form select, .pd-form textarea { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--cream); font: inherit; font-weight: 400; outline: none; resize: vertical; }
+.pd-form input:focus, .pd-form select:focus, .pd-form textarea:focus { border-color: var(--ink-2); background: var(--paper); }
+.pd-form fieldset { border: 0; display: grid; gap: 8px; }
+.pd-form legend { font-size: .86rem; font-weight: 600; margin-bottom: 8px; }
+.pd-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.pd-grid.two { grid-template-columns: 1fr 1fr; }
+.pd-checks { display: flex; gap: 18px; }
+.pd-form label.check { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.pd-form label.check input { width: 18px; height: 18px; accent-color: var(--rasp); }
+.pd-actions { display: flex; gap: 10px; justify-content: flex-end; }
+.pd-list { display: grid; gap: 10px; max-width: 760px; }
+.pd-list > .btn { justify-self: start; }
+.mp-item.dim { opacity: .55; }
+@media (max-width: 640px) { .pd-grid, .pd-grid.two { grid-template-columns: 1fr; } .orders { grid-template-columns: 1fr; } .pd-tabs { min-width: 0; width: 100%; } }

@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useStore } from "@/lib/store";
-import { openTelegram, TG, tgLabel, tgLive, tgUrl, type TgTarget } from "@/lib/telegram";
+import { openTelegram, TG, tgLabel, tgLive, tgUrl, type TgTarget, type TgUser } from "@/lib/telegram";
 import { Icon } from "./Icon";
 
 export function TelegramLogo({ size = 20 }: { size?: number }) {
@@ -38,7 +39,7 @@ export function TgLink({ target, start, className, children }: { target: TgTarge
 
 /** Header sign-in: Telegram Login Widget on the web, automatic inside the Mini App. */
 export function SignIn({ big = false, label }: { big?: boolean; label?: string } = {}) {
-  const { t, user, setUser, showToast } = useStore();
+  const { t, user, signInWidget, signOut, showToast } = useStore();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const widget = useRef<HTMLDivElement>(null);
@@ -46,9 +47,8 @@ export function SignIn({ big = false, label }: { big?: boolean; label?: string }
   useEffect(() => {
     if (!open || !widget.current) return;
     window.onTelegramAuth = (u) => {
-      // NOTE: Phase 1 backend verifies the widget's hash with the bot token before trusting it.
-      setUser(u);
-      setOpen(false);
+      // The API verifies the widget's signature with the bot token before issuing a session.
+      signInWidget(u as TgUser & Record<string, unknown>).then(() => setOpen(false)).catch(() => showToast(t("tg_soon")));
     };
     const s = document.createElement("script");
     s.async = true;
@@ -60,7 +60,8 @@ export function SignIn({ big = false, label }: { big?: boolean; label?: string }
     s.setAttribute("data-onauth", "onTelegramAuth(user)");
     widget.current.innerHTML = "";
     widget.current.appendChild(s);
-  }, [open, setUser]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -81,7 +82,10 @@ export function SignIn({ big = false, label }: { big?: boolean; label?: string }
         {menu && (
           <div className="user-pop">
             <div className="muted" style={{ fontSize: ".82rem" }}>{user.username ? `@${user.username}` : user.first_name}</div>
-            <button onClick={() => { setUser(null); setMenu(false); }}>{t("tg_signout")}</button>
+            <Link href="/orders/" onClick={() => setMenu(false)}>{t("my_orders")}</Link>
+            {(user.role === "provider" || user.role === "admin") && <Link href="/providers/" onClick={() => setMenu(false)}>{t("pd_title")}</Link>}
+            {user.role === "admin" && <Link href="/admin/" onClick={() => setMenu(false)}>{t("adm_title")}</Link>}
+            <button onClick={() => { signOut(); setMenu(false); }}>{t("tg_signout")}</button>
           </div>
         )}
       </div>

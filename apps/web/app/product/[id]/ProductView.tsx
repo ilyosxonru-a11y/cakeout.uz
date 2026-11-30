@@ -13,7 +13,10 @@ import { TelegramLogo, TgLink } from "@/components/Telegram";
 export function ProductView({ id }: { id: string }) {
   const { t, l, lang, add, pointId } = useStore();
   const [added, setAdded] = useState(false);
-  const p = productById(id)!;
+  const found = productById(id);
+  // While the live catalog loads (or for an unknown id) there's nothing to show yet.
+  if (!found || !supplierById(found.supplier)) return <div className="container empty"><p className="muted">{t("loading")}</p></div>;
+  const p = found;
   const s = supplierById(p.supplier);
   const r = readiness(p);
   const cat = categories.find((c) => c.id === p.category)!;
@@ -44,7 +47,7 @@ export function ProductView({ id }: { id: string }) {
               <b>{s.name}</b>
               <span className="meta">{t("supplier")} · {s.orders} {t("orders")}</span>
             </div>
-            <span className="meta" style={{ color: "var(--ink)", fontWeight: 700 }}><Icon name="star" size={16} style={{ color: "var(--honey)", fill: "var(--honey)" }} />{s.rating}</span>
+            <span className="meta" style={{ color: "var(--ink)", fontWeight: 700 }}>{s.rating > 0 ? <><Icon name="star" size={16} style={{ color: "var(--honey)", fill: "var(--honey)" }} />{s.rating}</> : t("ss_new")}</span>
           </div>
 
           <div className="facts">

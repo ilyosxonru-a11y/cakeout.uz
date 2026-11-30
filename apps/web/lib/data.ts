@@ -96,7 +96,7 @@ export const products: Product[] = [
   { id: "eclairs", photo: "1616534900667-d1e0ec646975", supplier: "cookie-lab", category: "desserts", name: { uz: "Ekler (4 dona)", ru: "Эклеры (4 шт)", en: "Éclairs (4 pcs)" }, description: { uz: "Vanil va shokolad kremi bilan.", ru: "С ванильным и шоколадным кремом.", en: "With vanilla and chocolate cream." }, price: 48000, weight: "4 × 70 g", preorder: false, emoji: "🥐", hue: 20 },
 ];
 
-export const supplierById = (id: string) => suppliers.find((s) => s.id === id)!;
+export const supplierById = (id: string) => suppliers.find((s) => s.id === id)!; // callers guard against unknown ids
 export const pointById = (id: string) => points.find((p) => p.id === id);
 export const productById = (id: string) => products.find((p) => p.id === id);
 
@@ -131,6 +131,15 @@ export const formatPrice = (n: number, lang: Lang = "uz") =>
 
 /** Demo photos are served by Unsplash's image CDN, resized on the fly. */
 export const photoUrl = (id: string, w: number, h?: number) =>
-  `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&q=72&w=${w}${h ? `&h=${h}` : ""}`;
+  !id
+    ? "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 3'><rect width='4' height='3' fill='%23f3ebe0'/></svg>"
+    : /^https?:\/\//.test(id)
+      ? id // a partner's own photo link
+      : `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&q=72&w=${w}${h ? `&h=${h}` : ""}`;
+
+/** Ids that have a pre-built page (/product/<id>/). Products added later by partners use /product/view/?id=. */
+const STATIC_PRODUCT_IDS = new Set(products.map((p) => p.id));
+export const staticProductIds = () => [...STATIC_PRODUCT_IDS];
+export const productHref = (id: string) => (STATIC_PRODUCT_IDS.has(id) ? `/product/${id}/` : `/product/view/?id=${encodeURIComponent(id)}`);
 
 export const HERO_PHOTO = "1773578212047-f8f2051f0ff8";

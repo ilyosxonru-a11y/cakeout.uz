@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { formatPrice, isAvailableAt, photoUrl, readiness, supplierById, type Product } from "@/lib/data";
+import { formatPrice, isAvailableAt, photoUrl, productHref, readiness, supplierById, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { compositions, nutritionFor } from "@/lib/composition";
 import { Icon } from "./Icon";
@@ -29,7 +29,7 @@ export function ProductCard({ product }: { product: Product }) {
   const r = readiness(product);
   const s = supplierById(product.supplier);
   const comp = compositions[product.id];
-  const href = `/product/${product.id}/`;
+  const href = productHref(product.id);
 
   return (
     <article className={`card ${available ? "" : "dim"}`}>
@@ -41,7 +41,7 @@ export function ProductCard({ product }: { product: Product }) {
       <div className="card-body">
         <div className="card-supplier">
           <span>{s.name}</span>
-          <span className="rate"><Icon name="star" size={13} />{s.rating}</span>
+          {s.rating > 0 ? <span className="rate"><Icon name="star" size={13} />{s.rating}</span> : <span className="rate">{t("ss_new")}</span>}
         </div>
         <Link href={href}><h3>{l(product.name)}</h3></Link>
         <div className="card-facts">

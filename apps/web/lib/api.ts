@@ -1,0 +1,68 @@
+// Client for the CakeOut API (apps/api). When NEXT_PUBLIC_API_URL is empty at build time the site
+// runs in demo mode on the bundled sample data, exactly as before the backend existed.
+import { compositions, type Composition } from "./composition";
+import { points, products, regions, suppliers, type L10n } from "./data";
+
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+export const apiEnabled = API_URL !== "";
+
+const TOKEN_KEY = "co.token";
+export const getToken = () => (typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY));
+export const setToken = (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY));
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string) {
+    super(code);
+  }
+}
+
+export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  const token = getToken();
+  const res = await fetch(API_URL + path, {
+    method: opts.method ?? (opts.body ? "POST" : "GET"),
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? `http_${res.status}`);
+  return data as T;
+}
+
+// ── Shapes returned by the API ──
+export type Role = "customer" | "provider" | "admin";
+export type ApiUser = { tg_id: number; first_name: string; last_name: string | null; username: string | null; photo_url: string | null; role: Role };
+export type ApiSupplier = { id: string; name: string; status: "pending" | "approved" | "rejected" | "paused"; regions: string[] };
+export type ApiProduct = {
+  id: string; supplier_id: string; category: string; name: L10n; description: L10n | null; price: number; weight: string;
+  preorder: boolean; photo: string; composition: Composition | null; stock: number | null; active: boolean;
+};
+export type ApiOrder = {
+  id: string; status: string; total: number; pay_method: string; point_id: string; pickup_code: string | null; cell: string | null; created_at: string;
+  items: { product_id: string; qty: number; price: number; name: L10n }[];
+};
+export type ApiProviderLine = { id: string; status: string; created_at: string; point_id: string; product_id: string; qty: number; price: number; name: L10n; supplier_status: string };
+
+type Catalog = {
+  regions: { id: string; name: L10n }[];
+  points: { id: string; region_id: string; kind: "locker" | "kiosk"; name: L10n; address: L10n; lat: number; lng: number; hours: string }[];
+  suppliers: { id: string; name: string; regions: string[]; cutoff_hour: number; rating: number; orders_count: number }[];
+  products: ApiProduct[];
+};
+
+/**
+ * Load the live catalog and swap it into the shared arrays the components already read from
+ * (lib/data). The caller bumps a store version so React re-renders.
+ */
+export async function loadCatalog(): Promise<boolean> {
+  const c = await api<Catalog>("/catalog");
+  const hueOf = (id: string) => [...id].reduce((a, ch) => (a + ch.charCodeAt(0)) % 360, 0);
+  regions.splice(0, regions.length, ...c.regions);
+  points.splice(0, points.length, ...c.points.map((p) => ({ id: p.id, region: p.region_id, kind: p.kind, name: p.name, address: p.address, lat: p.lat, lng: p.lng, hours: p.hours })));
+  suppliers.splice(0, suppliers.length, ...c.suppliers.map((s) => ({ id: s.id, name: s.name, regions: s.regions, rating: s.rating, orders: s.orders_count, cutoffHour: s.cutoff_hour })));
+  products.splice(0, products.length, ...c.products.map((p) => ({
+    id: p.id, photo: p.photo, supplier: p.supplier_id, category: p.category, name: p.name,
+    description: p.description ?? { uz: "", ru: "", en: "" }, price: p.price, weight: p.weight, preorder: p.preorder, emoji: "", hue: hueOf(p.id),
+  })));
+  for (const p of c.products) if (p.composition) compositions[p.id] = p.composition;
+  return true;
+}

@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { formatPrice, isAvailableAt, pointById, productById, supplierById, type Product } from "@/lib/data";
+import { formatPrice, isAvailableAt, pointById, productById, productHref, supplierById, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { Photo } from "@/components/ProductCard";
 import { PointSelect } from "@/components/PointSelect";
 import { Icon } from "@/components/Icon";
-import { TelegramLogo } from "@/components/Telegram";
+import { SignIn, TelegramLogo } from "@/components/Telegram";
+import { api, apiEnabled, ApiError } from "@/lib/api";
 import { openTelegram, TG, tgUrl } from "@/lib/telegram";
 
 const PAY = ["Click", "Payme", "Uzum"] as const;
@@ -17,6 +18,10 @@ export default function CartPage() {
   const [pay, setPay] = useState<(typeof PAY)[number]>("Click");
   const [phone, setPhone] = useState("+998 ");
   const [done, setDone] = useState<{ code: string; point: string } | null>(null);
+  // Live mode: the order exists on the server and waits for payment in Telegram.
+  const [placed, setPlaced] = useState<{ id: string; payUrl: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
   const lines = Object.entries(cart)
     .map(([id, qty]) => ({ p: productById(id), qty }))
@@ -31,7 +36,21 @@ export default function CartPage() {
   const allAvailable = lines.every((x) => isAvailableAt(x.p, pointId));
   // Signed in with Telegram: the bot already knows the customer, so the phone is optional.
   const phoneOk = !!user || phone.replace(/\D/g, "").length === 12;
-  const canOrder = !!point && allAvailable && phoneOk;
+  const canOrder = !!point && allAvailable && phoneOk && (!apiEnabled || !!user) && !busy;
+
+  if (placed) {
+    return (
+      <div className="container success">
+        <div className="empty-ico" style={{ background: "var(--tg-soft)", color: "var(--tg)" }}><TelegramLogo size={44} /></div>
+        <h1>{t("order_created", { id: placed.id })}</h1>
+        <p className="muted">{t("order_pay_hint")}</p>
+        <a href={placed.payUrl} className="btn tg" target="_blank" rel="noopener" onClick={(e) => { e.preventDefault(); openTelegram(placed.payUrl); }}>
+          <TelegramLogo size={20} /> {t("pay_again")}
+        </a>
+        <Link href="/orders/" className="btn ghost">{t("my_orders")}</Link>
+      </div>
+    );
+  }
 
   if (done) {
     return (
@@ -71,11 +90,11 @@ export default function CartPage() {
                 const ok = isAvailableAt(p, pointId);
                 return (
                   <div className="line" key={p.id}>
-                    <Link href={`/product/${p.id}/`} className="mini" style={{ opacity: ok ? 1 : 0.4 }}>
+                    <Link href={productHref(p.id)} className="mini" style={{ opacity: ok ? 1 : 0.4 }}>
                       <Photo id={p.photo} alt={l(p.name)} w={144} h={144} />
                     </Link>
                     <div>
-                      <Link href={`/product/${p.id}/`}><strong>{l(p.name)}</strong></Link>
+                      <Link href={productHref(p.id)}><strong>{l(p.name)}</strong></Link>
                       <div className="meta">{formatPrice(p.price, lang)}</div>
                       {!ok && <div className="meta" style={{ color: "#8a5a14" }}>{t("not_here")}</div>}
                     </div>
@@ -113,10 +132,26 @@ export default function CartPage() {
           <button
             className="btn tg block"
             disabled={!canOrder}
-            onClick={() => {
+            onClick={async () => {
+              setErr(null);
+              if (apiEnabled) {
+                // Real order: prices are recalculated on the server; then pay inside Telegram.
+                setBusy(true);
+                try {
+                  const r = await api<{ id: string; payUrl: string }>("/orders", {
+                    body: { pointId, payMethod: pay.toLowerCase(), phone: user ? undefined : phone, items: lines.map((x) => ({ productId: x.p.id, qty: x.qty })) },
+                  });
+                  clear();
+                  setPlaced(r);
+                  openTelegram(r.payUrl);
+                } catch (e) {
+                  setErr(t("order_error", { e: e instanceof ApiError ? e.code : String(e) }));
+                } finally {
+                  setBusy(false);
+                }
+                return;
+              }
               const code = String(Math.floor(100000 + Math.random() * 900000));
-              // Phase 1: the backend saves the order first; the bot then sends a Click/Payme/Uzum
-              // invoice for it (Telegram Payments) and confirms back to the site.
               if (TG.payments.live) openTelegram(tgUrl("bot", `pay_${code}_${pay.toLowerCase()}`));
               else showToast(t("tg_soon"));
               setDone({ code, point: point ? l(point.name) : "" });
@@ -125,7 +160,10 @@ export default function CartPage() {
           >
             <TelegramLogo size={20} /> {t("pay_tg_btn")} · {pay}
           </button>
-          <p className="demo">{t("demo_note")}</p>
+          {apiEnabled && !user && <div className="notice"><TelegramLogo size={16} />{t("signin_to_order")}</div>}
+          {apiEnabled && !user && <SignIn big />}
+          {err && <div className="notice">{err}</div>}
+          {!apiEnabled && <p className="demo">{t("demo_note")}</p>}
         </aside>
       </div>
     </div>

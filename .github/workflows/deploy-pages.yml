@@ -35,6 +35,9 @@ jobs:
         env:
           # "" with a custom domain, "/cakeout.uz" on the github.io address
           BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          # Backend URL (repo Settings → Secrets and variables → Actions → Variables → API_URL).
+          # Empty = demo mode on the bundled sample data.
+          NEXT_PUBLIC_API_URL: ${{ vars.API_URL }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: apps/web/out

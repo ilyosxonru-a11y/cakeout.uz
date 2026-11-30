@@ -4,6 +4,8 @@ import { useStore } from "@/lib/store";
 import { Photo } from "@/components/ProductCard";
 import { Icon, type IconName } from "@/components/Icon";
 import { SignIn, TgLink } from "@/components/Telegram";
+import { PartnerDashboard } from "@/components/PartnerDashboard";
+import { apiEnabled } from "@/lib/api";
 
 const BENEFITS: { icon: IconName; n: 1 | 2 | 3 | 4 }[] = [
   { icon: "send", n: 1 },
@@ -26,7 +28,7 @@ export default function Providers() {
             <SignIn big label={t("prov_login")} />
             <TgLink target="group" className="btn ghost">{t("prov_apply")} <Icon name="arrow" size={18} /></TgLink>
           </div>
-          {user && (
+          {user && !apiEnabled && (
             <div className="signed-note"><Icon name="check" size={18} />{t("prov_signed", { name: user.first_name })}</div>
           )}
         </div>
@@ -34,6 +36,13 @@ export default function Providers() {
           <Photo id="1773578212047-f8f2051f0ff8" alt="" w={720} h={576} priority />
         </div>
       </div>
+
+      {apiEnabled && user && (
+        <section id="dashboard">
+          <div className="section-head"><h2>{t("pd_title")}</h2></div>
+          <PartnerDashboard />
+        </section>
+      )}
 
       <section>
         <div className="benefits">

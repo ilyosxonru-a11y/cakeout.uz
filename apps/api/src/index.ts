@@ -83,6 +83,13 @@ app.post("/auth/webapp", async (c) => {
   const u = await verifyInitData(initData ?? "", c.env.BOT_TOKEN);
   return u ? upsertAndIssue(c, u) : bad(c, "invalid_login", 401);
 });
+/** Local testing only: the Telegram widget can't run on localhost. Disabled unless TG_DRY_RUN=1. */
+app.post("/auth/dev", async (c) => {
+  if (c.env.TG_DRY_RUN !== "1") return bad(c, "not_found", 404);
+  const { id, first_name } = await c.req.json<{ id: number; first_name: string }>();
+  return upsertAndIssue(c, { id, first_name: first_name ?? "Dev" });
+});
+
 app.get("/me", requireUser(), async (c) => {
   const u = c.get("user");
   const supplier = await c.env.DB.prepare(`SELECT * FROM suppliers WHERE owner_tg_id = ?`).bind(u.tg_id).first();

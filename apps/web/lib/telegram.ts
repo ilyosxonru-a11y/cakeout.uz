@@ -30,7 +30,7 @@ export function tgUrl(target: TgTarget, start?: string): string {
 
 export const tgLive = (target: TgTarget) => (target === "miniapp" ? TG.bot.live : TG[target].live);
 
-export type TgUser = { id: number; first_name: string; last_name?: string; username?: string; photo_url?: string };
+export type TgUser = { id: number; first_name: string; last_name?: string; username?: string; photo_url?: string; role?: "customer" | "provider" | "admin" };
 
 type WebApp = {
   initData: string;
@@ -54,14 +54,15 @@ export const inMiniApp = () => typeof window !== "undefined" && /tgWebAppData=/.
  * NOTE: initDataUnsafe is for display only; the Phase 1 backend must verify initData's hash
  * with the bot token before trusting it for orders or payments.
  */
-export function miniAppUser(): Promise<TgUser | null> {
+export function miniAppUser(): Promise<{ user: TgUser; initData: string } | null> {
   if (!inMiniApp()) return Promise.resolve(null);
   return new Promise((resolve) => {
     const done = () => {
       const wa = window.Telegram?.WebApp;
       wa?.ready();
       wa?.expand();
-      resolve(wa?.initDataUnsafe?.user ?? null);
+      const user = wa?.initDataUnsafe?.user;
+      resolve(user ? { user, initData: wa!.initData } : null);
     };
     if (window.Telegram?.WebApp) return done();
     const s = document.createElement("script");

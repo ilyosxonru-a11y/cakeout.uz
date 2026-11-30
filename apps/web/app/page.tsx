@@ -13,7 +13,9 @@ const STEP_ICONS: IconName[] = ["pin", "cart", "ticket"];
 export default function Home() {
   const { t, l, pointId } = useStore();
   const popular = productsForPoint(pointId).slice(0, 8);
-  const rating = (suppliers.reduce((a, s) => a + s.rating, 0) / suppliers.length).toFixed(1);
+  // Average over bakers that already have ratings (new partners start at 0).
+  const rated = suppliers.filter((s) => s.rating > 0);
+  const rating = rated.length ? (rated.reduce((a, s) => a + s.rating, 0) / rated.length).toFixed(1) : "—";
   const ticketPoint = (pointId && pointById(pointId)) || points[0];
 
   return (
