@@ -37,6 +37,7 @@ export function Header() {
         <nav className="nav">
           <Link href="/catalog/" className={cls("/catalog")}>{t("nav_catalog")}</Link>
           <Link href="/points/" className={cls("/points")}>{t("nav_points")}</Link>
+          <Link href="/providers/" className={cls("/providers")}>{t("prov_nav")}</Link>
         </nav>
         <div className="header-right">
           <Link href="/points/" className="point-chip" title={t("pickup_point")}>

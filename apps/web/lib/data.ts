@@ -117,8 +117,9 @@ export type Readiness = { key: "today" | "tomorrow" | "dayAfter"; time: string }
 /** When the order can be picked up, based on stock vs pre-order and the supplier's cut-off. */
 export function readiness(product: Product, now = new Date()): Readiness {
   if (!product.preorder) {
-    const h = Math.min(now.getHours() + 3, 22);
-    return now.getHours() < 19 ? { key: "today", time: `${String(h).padStart(2, "0")}:00` } : { key: "tomorrow", time: "10:00" };
+    // Ready-made items reach the locker ~3 h after ordering, within delivery hours (10:00–21:00).
+    const h = Math.max(now.getHours() + 3, 10);
+    return h <= 21 ? { key: "today", time: `${String(h).padStart(2, "0")}:00` } : { key: "tomorrow", time: "10:00" };
   }
   const cutoff = supplierById(product.supplier).cutoffHour;
   return now.getHours() < cutoff ? { key: "tomorrow", time: "10:00" } : { key: "dayAfter", time: "10:00" };

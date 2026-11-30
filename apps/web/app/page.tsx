@@ -1,62 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { categories, HERO_PHOTO, pointById, points, products, productsForPoint, suppliers } from "@/lib/data";
+import { categories, products, productsForPoint } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { Photo, ProductCard } from "@/components/ProductCard";
 import { Icon, type IconName } from "@/components/Icon";
-import { PointsExplorer } from "@/components/PointsExplorer";
-import { TelegramHub, TgLink } from "@/components/Telegram";
+import { MapHero } from "@/components/MapHero";
+import { TelegramHub } from "@/components/Telegram";
 
 const STEP_ICONS: IconName[] = ["pin", "cart", "ticket"];
 
 export default function Home() {
   const { t, l, pointId } = useStore();
   const popular = productsForPoint(pointId).slice(0, 8);
-  const rating = (suppliers.reduce((a, s) => a + s.rating, 0) / suppliers.length).toFixed(1);
-  const ticketPoint = (pointId && pointById(pointId)) || points[0];
 
   return (
     <div className="container">
-      <div className="hero">
-        <div>
-          <div className="eyebrow">{t("hero_eyebrow")}</div>
-          <h1>{t("hero_title")}</h1>
-          <p className="hero-lead">{t("tagline")}</p>
-          <div className="actions">
-            <Link href="/catalog/" className="btn">{t("hero_cta2")} <Icon name="arrow" size={18} /></Link>
-            <a href="#map" className="btn ghost"><Icon name="pin" size={18} /> {t("hero_cta")}</a>
-          </div>
-          <div className="stats">
-            <div className="stat"><b>{suppliers.length}+</b><span>{t("stat_bakers")}</span></div>
-            <div className="stat"><b>{points.length}</b><span>{t("stat_points")}</span></div>
-            <div className="stat"><b>{rating}</b><span>{t("stat_rating")}</span></div>
-          </div>
-        </div>
-
-        <div className="hero-visual">
-          <div className="hero-photo">
-            <Photo id={HERO_PHOTO} alt="" w={720} h={900} priority />
-          </div>
-          <div className="rating-pill"><Icon name="star" size={16} /> {rating}</div>
-          {/* The pickup ticket: what the customer gets when the order lands in the locker */}
-          <div className="ticket" aria-hidden>
-            <div className="ticket-head"><span className="ok"><Icon name="check" size={15} /></span>{t("ticket_title")}</div>
-            <div className="ticket-code">684 158</div>
-            <div className="ticket-foot"><span>{l(ticketPoint.name)}</span><span>{t("ticket_cell")} B-12</span></div>
-          </div>
-        </div>
+      <div id="map" className="map-hero-wrap">
+        <MapHero />
       </div>
-
-      <section id="map">
-        <div className="section-head">
-          <div>
-            <h2>{t("map_section")}</h2>
-            <p>{t("points_count", { n: points.length })} · {t("locker")} / {t("kiosk")}</p>
-          </div>
-        </div>
-        <PointsExplorer />
-      </section>
 
       <section>
         <div className="section-head"><h2>{t("categories")}</h2></div>
@@ -106,7 +68,7 @@ export default function Home() {
             <div className="eyebrow" style={{ color: "#f3a3b6" }}>CakeOut Partners</div>
             <h2>{t("supplier_title")}</h2>
             <p>{t("supplier_text")}</p>
-            <TgLink target="group" className="btn">{t("supplier_cta")} <Icon name="arrow" size={18} /></TgLink>
+            <Link href="/providers/" className="btn">{t("supplier_cta")} <Icon name="arrow" size={18} /></Link>
           </div>
           <div className="cta-photo">
             <Photo id="1583338917451-face2751d8d5" alt="" w={720} h={540} />

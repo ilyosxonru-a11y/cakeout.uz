@@ -37,7 +37,7 @@ export function TgLink({ target, start, className, children }: { target: TgTarge
 }
 
 /** Header sign-in: Telegram Login Widget on the web, automatic inside the Mini App. */
-export function SignIn() {
+export function SignIn({ big = false, label }: { big?: boolean; label?: string } = {}) {
   const { t, user, setUser, showToast } = useStore();
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -69,6 +69,7 @@ export function SignIn() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  if (user && big) return null; // the page shows its own signed-in state
   if (user) {
     const initials = (user.first_name[0] ?? "") + (user.last_name?.[0] ?? "");
     return (
@@ -90,12 +91,12 @@ export function SignIn() {
   return (
     <>
       <button
-        className="tg-btn"
+        className={big ? "btn tg" : "tg-btn"}
         onClick={() => (TG.bot.live ? setOpen(true) : showToast(t("tg_soon")))}
-        aria-label={t("tg_signin")}
+        aria-label={label ?? t("tg_signin")}
       >
-        <TelegramLogo size={18} />
-        <span className="tg-btn-label">{t("tg_signin")}</span>
+        <TelegramLogo size={big ? 20 : 18} />
+        <span className={big ? "" : "tg-btn-label"}>{label ?? t("tg_signin")}</span>
       </button>
       {open && createPortal(
         <div className="modal-back" onClick={() => setOpen(false)}>

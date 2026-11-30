@@ -41,7 +41,7 @@ export function Footer() {
               <li><TgLink target="bot"><Icon name="send" size={14} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} />@{TG.bot.username}</TgLink></li>
               <li><TgLink target="channel">{t("tg_channel_t")} · {tgLabel("channel")}</TgLink></li>
               <li><TgLink target="group">{t("tg_group_t")} · {tgLabel("group")}</TgLink></li>
-              <li><TgLink target="group">{t("supplier_cta")}</TgLink></li>
+              <li><Link href="/providers/">{t("prov_nav")}</Link></li>
             </ul>
           </div>
         </div>

@@ -25,7 +25,7 @@ function pinHtml(p: PickupPoint, on: boolean) {
  * Pickup map, always interactive in place (drag, zoom, tap a pin). "Expand" opens it full screen; Esc or ✕ closes.
  * Tiles: OpenStreetMap, colour-softened in CSS, for the demo (swap for Yandex/Mapbox in Phase 1).
  */
-export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
+export function PointsMap({ visibleIds, showBar = true, className = "" }: { visibleIds: string[]; showBar?: boolean; className?: string }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<LMap | null>(null);
   const L = useRef<Leaflet | null>(null);
@@ -80,7 +80,8 @@ export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
           riseOnHover: true,
           title: l(p.name),
         })
-        .bindPopup(() => popupNode(p), { closeButton: false, offset: [0, 0] })
+        // One tap on a pin selects that point (the side panel/list then shows its options).
+        .on("click", () => storeRef.current.setPointId(p.id))
         .addTo(m);
       markers.current.set(p.id, mk);
     }
@@ -100,7 +101,7 @@ export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
       if (id === pointId) mk.setZIndexOffset(1000); else mk.setZIndexOffset(0);
     });
     const sel = pointId ? pointById(pointId) : undefined;
-    if (sel && markers.current.has(sel.id)) m.flyTo([sel.lat, sel.lng], Math.max(m.getZoom(), 14), { duration: 0.6 });
+    if (sel && markers.current.has(sel.id)) m.flyTo([sel.lat, sel.lng], Math.max(m.getZoom(), 15), { duration: 0.7 });
   }, [ready, pointId]);
 
   // Full screen: lock page scroll, enable wheel zoom, close on Esc.
@@ -116,32 +117,10 @@ export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
     };
   }, [full]);
 
-  function popupNode(p: PickupPoint) {
-    const s = storeRef.current;
-    const box = document.createElement("div");
-    box.className = "pop";
-    const on = s.pointId === p.id;
-    box.innerHTML = `<div class="pop-type" style="color:${COLORS[p.kind]}">${p.kind === "locker" ? s.t("locker") : s.t("kiosk")}</div>
-      <b></b><span class="addr"></span><span>${s.t("open_hours")}: ${p.hours}</span>`;
-    box.querySelector("b")!.textContent = s.l(p.name);
-    box.querySelector(".addr")!.textContent = s.l(p.address);
-    const btn = document.createElement("button");
-    btn.className = on ? "on" : "";
-    btn.textContent = on ? `✓ ${s.t("selected")}` : s.t("select");
-    btn.onclick = (e) => {
-      e.stopPropagation();
-      s.setPointId(p.id);
-      btn.className = "on";
-      btn.textContent = `✓ ${s.t("selected")}`;
-    };
-    box.appendChild(btn);
-    return box;
-  }
-
   const selected = pointId ? pointById(pointId) : undefined;
 
   return (
-    <div className={`map-shell${full ? " full" : ""}`} role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={t("nav_points")}>
+    <div className={`map-shell${full ? " full" : ""} ${className}`} role={full ? "dialog" : undefined} aria-modal={full || undefined} aria-label={t("nav_points")}>
       <div ref={el} className="map" />
       <div className="map-legend" aria-hidden>
         <span><i style={{ background: COLORS.locker }} />{t("locker")}</span>
@@ -155,7 +134,7 @@ export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
         )}
       </div>
       {!full && !selected && <div className="map-hint"><Icon name="pin" size={14} /> {t("map_hint")}</div>}
-      {selected && (
+      {showBar && selected && (
         <div className="map-hint" style={{ pointerEvents: "auto", background: "#fff", color: "var(--ink)", boxShadow: "var(--shadow-lg)", padding: "10px 10px 10px 16px", gap: 12 }}>
           <Icon name="pin" size={16} style={{ color: "var(--rasp)" }} />
           <b>{l(selected.name)}</b>
