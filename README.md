@@ -32,6 +32,13 @@ npm run build      # static site in apps/web/out
 
 ## Deploy
 
+**Live now:** https://cakeout.uz, on GitHub Pages. Every push to `main` that touches `apps/web` redeploys automatically ([workflow](.github/workflows/deploy-pages.yml)).
+
+DNS is at Eskiz (my.eskiz.uz → Domen → cakeout.uz → DNS yozuvlar):
+- `cakeout.uz` A → 185.199.108.153, 185.199.109.153, 185.199.110.153, 185.199.111.153 (GitHub Pages)
+- `www` CNAME → ilyosxonru-a11y.github.io.
+- mail/ftp/webmail records are Eskiz defaults, left unchanged.
+
 ### Option A: just the website, free (fastest)
 Connect the repo to Cloudflare Pages, Netlify or Vercel with root folder `apps/web`, build command `npm run build`, output folder `out`. Then point the cakeout.uz DNS at it.
 
