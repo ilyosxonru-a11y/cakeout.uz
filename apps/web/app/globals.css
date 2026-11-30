@@ -532,3 +532,23 @@ section { margin-top: 72px; }
 .pd-list > .btn { justify-self: start; }
 .mp-item.dim { opacity: .55; }
 @media (max-width: 640px) { .pd-grid, .pd-grid.two { grid-template-columns: 1fr; } .orders { grid-template-columns: 1fr; } .pd-tabs { min-width: 0; width: 100%; } }
+
+/* Payouts */
+.pd-gate { display: flex; gap: 14px; align-items: flex-start; padding: 18px 20px; border-radius: var(--radius-lg); background: var(--honey-soft); color: #8a5a14; max-width: 760px; }
+.pd-gate h2 { font-size: 1.25rem; color: var(--ink); }
+.payout-summary { display: block; font-size: .92rem; color: var(--ink-2); margin-top: 2px; }
+.earn { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.earn-card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: grid; gap: 4px; }
+.earn-card span { font-size: .82rem; color: var(--muted); }
+.earn-card b { font-family: var(--font-serif); font-size: 1.4rem; font-weight: 600; }
+.earn-rule { grid-column: 1 / -1; font-size: .86rem; }
+.pd-tabs { min-width: 420px; }
+.fees { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.fees label { display: grid; gap: 6px; font-size: .86rem; font-weight: 600; }
+.fees input { width: 120px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); font: inherit; }
+.bal-table { width: 100%; border-collapse: collapse; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: .9rem; }
+.bal-table th, .bal-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.bal-table th { font-size: .76rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; background: var(--cream); }
+.bal-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 640px) { .pd-tabs { min-width: 0; } .earn { grid-template-columns: 1fr; } .bal-table { display: block; overflow-x: auto; } }
+.payout-summary b, .mp-item .payout-summary b { display: inline; font-size: inherit; }

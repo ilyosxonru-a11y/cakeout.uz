@@ -5,13 +5,14 @@ import { categories, formatPrice, photoUrl, pointById, regions } from "@/lib/dat
 import { useStore } from "@/lib/store";
 import { api, ApiError, loadCatalog, type ApiProduct, type ApiProviderLine, type ApiSupplier } from "@/lib/api";
 import { Icon } from "./Icon";
+import { PayoutForm, PayoutSummary, type PayoutMethod } from "./PayoutForm";
 import type { Key } from "@/lib/i18n";
 
-/** Partner dashboard (signed-in, API enabled): apply → wait for approval → manage menu and orders. */
+/** Partner dashboard (signed-in, API enabled): apply → approval → connect payout account → menu and orders. */
 export function PartnerDashboard() {
   const { t } = useStore();
   const [supplier, setSupplier] = useState<ApiSupplier | null | undefined>(undefined);
-  const [tab, setTab] = useState<"menu" | "orders">("orders");
+  const [tab, setTab] = useState<"menu" | "orders" | "payout">("orders");
 
   const refresh = () => api<{ supplier: ApiSupplier | null }>("/me").then((r) => setSupplier(r.supplier)).catch(() => setSupplier(null));
   useEffect(() => { refresh(); }, []);
@@ -21,6 +22,18 @@ export function PartnerDashboard() {
   if (supplier.status !== "approved")
     return <div className="notice">{supplier.status === "pending" ? t("pd_pending") : t("pd_rejected")}</div>;
 
+  // Required first step: products are only listed once money has somewhere to go.
+  if (!supplier.payout_ready)
+    return (
+      <div className="pd">
+        <div className="pd-gate">
+          <Icon name="shield" size={28} />
+          <div><h2>{t("po_need_t")}</h2><p className="muted">{t("po_need_d")}</p></div>
+        </div>
+        <PayoutForm onSubmit={savePayout(refresh)} />
+      </div>
+    );
+
   return (
     <div className="pd">
       <div className="pd-head">
@@ -28,9 +41,10 @@ export function PartnerDashboard() {
         <div className="seg pd-tabs">
           <button className={tab === "orders" ? "on" : ""} onClick={() => setTab("orders")}><Icon name="ticket" size={16} /> {t("pd_orders")}</button>
           <button className={tab === "menu" ? "on" : ""} onClick={() => setTab("menu")}><Icon name="chef" size={16} /> {t("pd_menu")}</button>
+          <button className={tab === "payout" ? "on" : ""} onClick={() => setTab("payout")}><Icon name="shield" size={16} /> {t("po_tab")}</button>
         </div>
       </div>
-      {tab === "menu" ? <MenuEditor /> : <IncomingOrders />}
+      {tab === "menu" ? <MenuEditor /> : tab === "payout" ? <PayoutTab supplier={supplier} onChange={refresh} /> : <IncomingOrders />}
     </div>
   );
 }
@@ -215,6 +229,49 @@ function IncomingOrders() {
           </article>
         );
       })}
+    </div>
+  );
+}
+
+const savePayout = (after: () => void) => async (method: PayoutMethod, details: Record<string, string>) => {
+  try {
+    await api("/provider/payout", { method: "PUT", body: { method, details } });
+    after();
+    return null;
+  } catch (e) {
+    return e instanceof ApiError ? e.code : String(e);
+  }
+};
+
+type Earnings = { fees: { platformBp: number; pointOwnerBp: number }; pending?: { amount: number; orders: number }; paid_out?: { amount: number; orders: number } };
+
+function PayoutTab({ supplier, onChange }: { supplier: ApiSupplier; onChange: () => void }) {
+  const { t, lang } = useStore();
+  const [editing, setEditing] = useState(false);
+  const [e, setE] = useState<Earnings | null>(null);
+  useEffect(() => { api<Earnings>("/provider/earnings").then(setE).catch(() => {}); }, []);
+  const pct = (bp: number) => (bp / 100).toLocaleString("ru-RU", { maximumFractionDigits: 2 });
+
+  return (
+    <div className="pd-list">
+      {e && (
+        <div className="earn">
+          <div className="earn-card"><span>{t("earn_pending")}</span><b>{formatPrice(e.pending?.amount ?? 0, lang)}</b></div>
+          <div className="earn-card"><span>{t("earn_paid")}</span><b>{formatPrice(e.paid_out?.amount ?? 0, lang)}</b></div>
+          <p className="muted earn-rule">{t("earn_rule", { p: pct(e.fees.platformBp), o: pct(e.fees.pointOwnerBp) })}</p>
+        </div>
+      )}
+      {editing ? (
+        <PayoutForm onSubmit={savePayout(() => { setEditing(false); onChange(); })} />
+      ) : (
+        <div className="mp-item" style={{ padding: 16 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <span className="meta">{t("po_connected")}</span>
+            <PayoutSummary p={supplier.payout} />
+          </div>
+          <button className="btn ghost small" onClick={() => setEditing(true)}>{t("po_change")}</button>
+        </div>
+      )}
     </div>
   );
 }

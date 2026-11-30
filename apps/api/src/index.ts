@@ -4,7 +4,8 @@ import { cors } from "hono/cors";
 import { readSession, safeEqual, signSession, verifyInitData, verifyLoginWidget, type TgUser } from "./auth";
 import { handleUpdate } from "./bot";
 import { isAdminId, json, newOrderId, newPickupCode, type Env, type UserRow } from "./env";
-import { setSupplierStatus, type SupplierStatus } from "./orders";
+import { getFees, setSupplierStatus, type SupplierStatus } from "./orders";
+import { cleanPayout, maskPayout, validFees } from "./money";
 import { esc, sendMessage, tg } from "./telegram";
 
 type Vars = { user: UserRow };
@@ -14,7 +15,7 @@ app.use("*", async (c, next) =>
   cors({
     origin: (o) => (o === c.env.SITE_ORIGIN || /^http:\/\/localhost(:\d+)?$/.test(o) ? o : c.env.SITE_ORIGIN),
     allowHeaders: ["content-type", "authorization"],
-    allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   })(c, next),
 );
 
@@ -66,8 +67,9 @@ app.get("/catalog", async (c) => {
   const [regions, points, suppliers, products] = await Promise.all([
     db.prepare(`SELECT * FROM regions`).all(),
     db.prepare(`SELECT * FROM points WHERE active = 1`).all(),
-    db.prepare(`SELECT id, name, regions, cutoff_hour, rating, orders_count FROM suppliers WHERE status = 'approved'`).all(),
-    db.prepare(`SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.active = 1 AND s.status = 'approved'`).all(),
+    // A supplier is listed only once approved AND with a payout account connected.
+    db.prepare(`SELECT id, name, regions, cutoff_hour, rating, orders_count FROM suppliers WHERE status = 'approved' AND payout_method IS NOT NULL`).all(),
+    db.prepare(`SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.active = 1 AND s.status = 'approved' AND s.payout_method IS NOT NULL`).all(),
   ]);
   const L = (r: Record<string, unknown>, ...keys: string[]) => ({ ...r, ...Object.fromEntries(keys.map((k) => [k, json(r[k] as string, null)])) });
   c.header("cache-control", "public, max-age=60");
@@ -98,8 +100,13 @@ app.post("/auth/dev", async (c) => {
 
 app.get("/me", requireUser(), async (c) => {
   const u = c.get("user");
-  const supplier = await c.env.DB.prepare(`SELECT * FROM suppliers WHERE owner_tg_id = ?`).bind(u.tg_id).first();
-  return c.json({ user: u, supplier: supplier ? { ...supplier, regions: json(supplier.regions as string, []) } : null });
+  const s = await c.env.DB.prepare(`SELECT * FROM suppliers WHERE owner_tg_id = ?`).bind(u.tg_id).first<Record<string, unknown>>();
+  if (!s) return c.json({ user: u, supplier: null });
+  const { payout_details, ...rest } = s; // never send full account numbers back
+  return c.json({
+    user: u,
+    supplier: { ...rest, regions: json(s.regions as string, []), payout: maskPayout(s.payout_method as string | null, payout_details as string | null), payout_ready: !!s.payout_method },
+  });
 });
 
 // ── Customer orders ──
@@ -119,7 +126,7 @@ app.post("/orders", requireUser(), async (c) => {
   const ids = items.map((i) => i.productId);
   const { results: prods } = await c.env.DB.prepare(
     `SELECT p.id, p.price, p.name, p.supplier_id, p.stock, s.regions FROM products p JOIN suppliers s ON s.id = p.supplier_id
-     WHERE p.active = 1 AND s.status = 'approved' AND p.id IN (${ids.map(() => "?").join(",")})`,
+     WHERE p.active = 1 AND s.status = 'approved' AND s.payout_method IS NOT NULL AND p.id IN (${ids.map(() => "?").join(",")})`,
   ).bind(...ids).all<{ id: string; price: number; name: string; supplier_id: string; stock: number | null; regions: string }>();
   const byId = new Map(prods.map((p) => [p.id, p]));
   for (const i of items) {
@@ -188,6 +195,28 @@ function validProduct(p: Partial<ProductInput>, partial = false): string | null 
   if (!partial || p.price !== undefined) if (!Number.isInteger(p.price) || (p.price ?? 0) <= 0 || (p.price ?? 0) > 50_000_000) return "bad_price";
   return null;
 }
+
+// ── Payout account: every supplier connects their own before selling ──
+app.put("/provider/payout", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const b = await c.req.json<{ method: string; details: Record<string, string> }>();
+  const r = cleanPayout(b.method, b.details ?? {});
+  if ("error" in r) return bad(c, r.error);
+  await c.env.DB.prepare(`UPDATE suppliers SET payout_method = ?, payout_details = ?, payout_updated_at = datetime('now') WHERE id = ?`)
+    .bind(r.method, JSON.stringify(r.details), sid).run();
+  return c.json({ ok: true, payout: maskPayout(r.method, JSON.stringify(r.details)) });
+});
+
+app.get("/provider/earnings", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const { results } = await c.env.DB.prepare(
+    `SELECT status, SUM(amount) AS amount, COUNT(DISTINCT order_id) AS orders FROM order_splits WHERE party_type = 'supplier' AND party_id = ? GROUP BY status`,
+  ).bind(sid).all<{ status: string; amount: number; orders: number }>();
+  const fees = await getFees(c.env);
+  return c.json({ fees, ...Object.fromEntries(results.map((r) => [r.status, { amount: r.amount, orders: r.orders }])) });
+});
 
 app.get("/provider/products", requireUser("provider", "admin"), async (c) => {
   const sid = await mySupplierId(c);
@@ -264,11 +293,70 @@ app.post("/admin/suppliers/:id/:action{approve|reject|pause}", requireUser("admi
   ]);
   if (s.owner_tg_id) {
     const msg = status === "approved"
-      ? `🎉 Arizangiz tasdiqlandi! Endi menyuni qo'shishingiz mumkin.\nЗаявка одобрена! Теперь можно добавить меню.`
+      ? `🎉 Arizangiz tasdiqlandi! Avval pul tushadigan hisobingizni ulang, so'ng menyuni qo'shing.\nЗаявка одобрена! Сначала подключите счёт для выплат, затем добавьте меню.`
       : `Arizangiz holati: ${status} / Статус заявки: ${status}`;
     await sendMessage(c.env, s.owner_tg_id, msg, status === "approved" ? [[{ text: "Hamkor kabineti / Кабинет", url: `${c.env.SITE_ORIGIN}/providers/` }]] : undefined);
   }
   return c.json({ ok: true, status });
+});
+
+// Fees (basis points: 100 = 1%). New rates apply to orders paid from now on.
+app.get("/admin/settings", requireUser("admin"), async (c) => c.json(await getFees(c.env)));
+app.put("/admin/settings", requireUser("admin"), async (c) => {
+  const f = await c.req.json<{ platformBp: number; pointOwnerBp: number }>();
+  const err = validFees(f);
+  if (err) return bad(c, err);
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE settings SET value = ?, updated_at = datetime('now') WHERE key = 'fee_platform_bp'`).bind(String(f.platformBp)),
+    c.env.DB.prepare(`UPDATE settings SET value = ?, updated_at = datetime('now') WHERE key = 'fee_point_owner_bp'`).bind(String(f.pointOwnerBp)),
+  ]);
+  return c.json({ ok: true, ...(await getFees(c.env)) });
+});
+
+// Refrigerator / kiosk owners per pickup point.
+app.get("/admin/points", requireUser("admin"), async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT id, name, kind, owner_name, owner_tg_id, owner_payout_method, owner_payout_details FROM points ORDER BY id`).all<Record<string, unknown>>();
+  return c.json(results.map(({ owner_payout_details, ...p }) => ({
+    ...p, name: json(p.name as string, null), owner_payout: maskPayout(p.owner_payout_method as string | null, owner_payout_details as string | null),
+  })));
+});
+app.put("/admin/points/:id/owner", requireUser("admin"), async (c) => {
+  const b = await c.req.json<{ name: string; tgId?: number | null; method: string; details: Record<string, string> }>();
+  if (!b.name?.trim()) return bad(c, "name_required");
+  const r = cleanPayout(b.method, b.details ?? {});
+  if ("error" in r) return bad(c, r.error);
+  const res = await c.env.DB.prepare(`UPDATE points SET owner_name = ?, owner_tg_id = ?, owner_payout_method = ?, owner_payout_details = ? WHERE id = ?`)
+    .bind(b.name.trim().slice(0, 120), b.tgId ?? null, r.method, JSON.stringify(r.details), c.req.param("id")).run();
+  return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+
+// What CakeOut owes each party (pending), and what was already paid out.
+app.get("/admin/balances", requireUser("admin"), async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT sp.party_type, sp.party_id,
+       SUM(CASE WHEN sp.status = 'pending' THEN sp.amount ELSE 0 END) AS pending,
+       SUM(CASE WHEN sp.status = 'paid_out' THEN sp.amount ELSE 0 END) AS paid_out,
+       COUNT(DISTINCT sp.order_id) AS orders,
+       COALESCE(s.name, p.owner_name) AS name,
+       COALESCE(s.payout_method, p.owner_payout_method) AS payout_method,
+       COALESCE(s.payout_details, p.owner_payout_details) AS payout_details,
+       p.name AS point_name
+     FROM order_splits sp
+     LEFT JOIN suppliers s ON sp.party_type = 'supplier' AND s.id = sp.party_id
+     LEFT JOIN points p ON sp.party_type = 'point_owner' AND p.id = sp.party_id
+     WHERE sp.status != 'cancelled'
+     GROUP BY sp.party_type, sp.party_id ORDER BY sp.party_type, pending DESC`,
+  ).all<Record<string, unknown>>();
+  return c.json(results.map(({ payout_details, ...r }) => ({
+    ...r, point_name: json(r.point_name as string, null), payout: maskPayout(r.payout_method as string | null, payout_details as string | null),
+  })));
+});
+app.post("/admin/payouts/mark-paid", requireUser("admin"), async (c) => {
+  const { partyType, partyId } = await c.req.json<{ partyType: string; partyId: string }>();
+  if (!["supplier", "point_owner", "platform"].includes(partyType)) return bad(c, "bad_party");
+  const r = await c.env.DB.prepare(`UPDATE order_splits SET status = 'paid_out', paid_out_at = datetime('now') WHERE party_type = ? AND party_id = ? AND status = 'pending'`)
+    .bind(partyType, partyId).run();
+  return c.json({ ok: true, rows: r.meta.changes });
 });
 
 /** One-time setup after deploy: point the bot's webhook at this Worker. */

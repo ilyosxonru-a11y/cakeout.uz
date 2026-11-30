@@ -31,7 +31,11 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
 // ── Shapes returned by the API ──
 export type Role = "customer" | "provider" | "admin";
 export type ApiUser = { tg_id: number; first_name: string; last_name: string | null; username: string | null; photo_url: string | null; role: Role };
-export type ApiSupplier = { id: string; name: string; status: "pending" | "approved" | "rejected" | "paused"; regions: string[] };
+export type ApiSupplier = {
+  id: string; name: string; status: "pending" | "approved" | "rejected" | "paused"; regions: string[];
+  payout: { method: string; holder: string; account?: string; mfo?: string; phone?: string } | null;
+  payout_ready: boolean;
+};
 export type ApiProduct = {
   id: string; supplier_id: string; category: string; name: L10n; description: L10n | null; price: number; weight: string;
   preorder: boolean; photo: string; composition: Composition | null; stock: number | null; active: boolean;

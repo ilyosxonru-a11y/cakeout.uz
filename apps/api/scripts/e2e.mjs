@@ -80,6 +80,12 @@ ok(np.status === 201, "partner adds a product");
 ok((await call("POST", "/provider/products", { category: "cakes", name: { uz: "X" }, price: -5 }, prov.token)).status === 400, "invalid price is rejected");
 ok((await call("PATCH", "/provider/products/medovik", { price: 1 }, prov.token)).status === 404, "partner can't edit another supplier's product");
 ok((await call("PATCH", `/provider/products/${np.data.id}`, { price: 189000 }, prov.token)).data?.ok, "partner edits own price");
+ok(!(await call("GET", "/catalog")).data.products.some((p) => p.id === np.data.id), "product stays hidden until the partner connects a payout account");
+ok((await call("POST", "/orders", { pointId: "tsh-amir", payMethod: "click", items: [{ productId: np.data.id, qty: 1 }] }, cust.token)).status === 400, "can't order from a partner without a payout account");
+ok((await call("PUT", "/provider/payout", { method: "bank", details: { holder: "Dilnoza Bakes", account: "123", mfo: "00014", inn: "305123456" } }, prov.token)).data.error === "bad_account", "invalid bank account is rejected");
+const po1 = await call("PUT", "/provider/payout", { method: "bank", details: { holder: "Dilnoza Bakes MChJ", account: "20208000123456789012", mfo: "00014", inn: "305123456" } }, prov.token);
+ok(po1.data?.payout?.account === "•••• 9012", "partner connects a bank account (shown masked)");
+ok((await call("GET", "/me", null, prov.token)).data.supplier.payout_ready === true && !("payout_details" in (await call("GET", "/me", null, prov.token)).data.supplier), "/me reports payout ready and never returns full details");
 ok((await call("GET", "/catalog")).data.products.some((p) => p.id === np.data.id && p.price === 189000), "new product appears in the public catalog");
 
 // 7. Order with the partner's product → partner marks ready → customer gets the code
@@ -94,6 +100,37 @@ ok((await call("PATCH", `/provider/orders/${o2.id}`, { status: "ready" }, prov.t
 mine = (await call("GET", "/orders", null, cust.token)).data;
 const done = mine.find((o) => o.id === o2.id);
 ok(done.status === "ready" && /^\d{6}$/.test(done.pickup_code), "order is ready and the customer now sees the 6-digit pickup code");
+
+// 8. Money split: 1% platform, 1% refrigerator owner, rest to the supplier; rates frozen per order
+const bal = async () => (await call("GET", "/admin/balances", null, admin.token)).data;
+const part = (b, type, id) => b.find((r) => r.party_type === type && r.party_id === id);
+let b1 = await bal();
+ok(part(b1, "supplier", "s-3003")?.pending === 189000 - 1890 - 1890, "supplier is owed 185 220 for a 189 000 order", JSON.stringify(part(b1, "supplier", "s-3003")));
+ok(part(b1, "point_owner", "tsh-amir")?.pending === 1890, "refrigerator owner (Amir Temur point) gets 1% = 1 890");
+ok(part(b1, "platform", "cakeout")?.pending >= 1890, "platform gets its 1%");
+const firstOrder = part(b1, "supplier", "medovik") ; void firstOrder;
+ok(((await call("GET", "/provider/earnings", null, prov.token)).data.pending?.amount) === 185220, "partner sees 185 220 pending in earnings");
+
+ok((await call("PUT", "/admin/settings", { platformBp: 4000, pointOwnerBp: 2000 }, admin.token)).data.error === "fees_too_high", "fees above 50% total are refused");
+ok((await call("PUT", "/admin/settings", { platformBp: 250, pointOwnerBp: 50 }, cust.token)).status === 403, "only admins can change fees");
+ok((await call("PUT", "/admin/settings", { platformBp: 250, pointOwnerBp: 50 }, admin.token)).data.platformBp === 250, "admin changes fees to 2.5% + 0.5%");
+const o3 = (await call("POST", "/orders", { pointId: "tsh-amir", payMethod: "click", items: [{ productId: np.data.id, qty: 1 }] }, cust.token)).data;
+await hook({ message: { chat: { id: 2002, type: "private" }, from: from(2002), successful_payment: { invoice_payload: o3.id, total_amount: 18900000, currency: "UZS", telegram_payment_charge_id: "ch_3" } } });
+await hook({ message: { chat: { id: 2002, type: "private" }, from: from(2002), successful_payment: { invoice_payload: o3.id, total_amount: 18900000, currency: "UZS", telegram_payment_charge_id: "ch_3" } } });
+let b2 = await bal();
+ok(part(b2, "supplier", "s-3003").pending === 185220 + (189000 - 4725 - 945), "new order uses the new rates (supplier +183 330); the old order keeps its 1%+1%");
+ok(part(b2, "point_owner", "tsh-amir").pending === 1890 + 945, "refrigerator owner +945 (0.5%), counted once despite a repeated payment webhook");
+
+ok((await call("PATCH", `/provider/orders/${o3.id}`, { status: "rejected" }, prov.token)).data?.ok, "partner rejects the new order");
+let b3 = await bal();
+ok(part(b3, "supplier", "s-3003").pending === 185220 && part(b3, "point_owner", "tsh-amir").pending === 1890, "rejected part's shares are cancelled");
+
+ok((await call("PUT", "/admin/points/tsh-amir/owner", { name: "Amir Temur Kiosk MChJ", method: "click", details: { holder: "Amir Temur Kiosk", phone: "+998 90 111 22 33" } }, admin.token)).data?.ok, "admin sets the refrigerator owner with a Click wallet");
+ok((await call("GET", "/admin/points", null, admin.token)).data.find((p) => p.id === "tsh-amir").owner_payout.phone === "•••• 2233", "owner payout shown masked");
+ok((await call("POST", "/admin/payouts/mark-paid", { partyType: "supplier", partyId: "s-3003" }, admin.token)).data.rows >= 1, "admin marks the supplier as paid out");
+let b4 = await bal();
+ok(part(b4, "supplier", "s-3003").pending === 0 && part(b4, "supplier", "s-3003").paid_out === 185220, "balance moves from pending to paid out");
+await call("PUT", "/admin/settings", { platformBp: 100, pointOwnerBp: 100 }, admin.token);
 
 console.log(failed ? `\n${failed} check(s) FAILED` : "\nAll checks passed");
 process.exit(failed ? 1 : 0);

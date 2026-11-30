@@ -2,6 +2,7 @@
 import type { Env } from "./env";
 import { json } from "./env";
 import { esc, fmtSum, sendMessage } from "./telegram";
+import { splitPart, type Fees } from "./money";
 
 type L10n = { uz: string; ru: string; en: string };
 export type SupplierStatus = "accepted" | "ready" | "handed_over" | "rejected";
@@ -26,9 +27,44 @@ async function orderContext(env: Env, orderId: string) {
 }
 
 /** After a successful payment: mark paid, tell the customer, send each supplier its part with action buttons. */
+export async function getFees(env: Env): Promise<Fees> {
+  const { results } = await env.DB.prepare(`SELECT key, value FROM settings WHERE key IN ('fee_platform_bp', 'fee_point_owner_bp')`).all<{ key: string; value: string }>();
+  const m = Object.fromEntries(results.map((r) => [r.key, Number(r.value)]));
+  return { platformBp: m.fee_platform_bp ?? 100, pointOwnerBp: m.fee_point_owner_bp ?? 100 };
+}
+
+/**
+ * Record who gets what for a paid order: for each supplier's part, the platform fee, the
+ * pickup-point (refrigerator) owner fee, and the supplier's remainder. Rates are frozen on the order.
+ */
+async function recordSplits(env: Env, orderId: string) {
+  const fees = await getFees(env);
+  const o = await env.DB.prepare(`SELECT point_id FROM orders WHERE id = ?`).bind(orderId).first<{ point_id: string }>();
+  if (!o) return;
+  const { results: parts } = await env.DB.prepare(
+    `SELECT supplier_id, SUM(price * qty) AS subtotal FROM order_items WHERE order_id = ? GROUP BY supplier_id`,
+  ).bind(orderId).all<{ supplier_id: string; subtotal: number }>();
+  const rows = parts.flatMap((p) => {
+    const s = splitPart(p.subtotal, fees);
+    return [
+      ["platform", "cakeout", s.platform],
+      ["point_owner", o.point_id, s.pointOwner],
+      ["supplier", p.supplier_id, s.supplier],
+    ].map(([type, id, amount]) =>
+      env.DB.prepare(`INSERT OR IGNORE INTO order_splits (order_id, supplier_id, party_type, party_id, amount) VALUES (?, ?, ?, ?, ?)`)
+        .bind(orderId, p.supplier_id, type, id, amount));
+  });
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE orders SET fee_platform_bp = ?, fee_point_owner_bp = ? WHERE id = ?`).bind(fees.platformBp, fees.pointOwnerBp, orderId),
+    ...rows,
+  ]);
+}
+
 export async function onPaid(env: Env, orderId: string, chargeId: string) {
-  await env.DB.prepare(`UPDATE orders SET status = 'paid', tg_charge_id = ?, paid_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'awaiting_payment'`)
+  const r = await env.DB.prepare(`UPDATE orders SET status = 'paid', tg_charge_id = ?, paid_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'awaiting_payment'`)
     .bind(chargeId, orderId).run();
+  if (!r.meta.changes) return; // already processed (Telegram can retry a webhook)
+  await recordSplits(env, orderId);
   const o = await orderContext(env, orderId);
   if (!o) return;
   const lang = pick(o.lang);
@@ -70,6 +106,8 @@ export async function setSupplierStatus(env: Env, orderId: string, supplierId: s
 
   const lang = pick(o.lang);
   if (status === "rejected") {
+    // That supplier's part won't be delivered: cancel its share and the fees taken from it (to be refunded).
+    await env.DB.prepare(`UPDATE order_splits SET status = 'cancelled' WHERE order_id = ? AND supplier_id = ? AND status = 'pending'`).bind(orderId, supplierId).run();
     await sendMessage(env, o.user_tg_id, fill(T.rejected[lang], { id: o.id }));
     return true;
   }
