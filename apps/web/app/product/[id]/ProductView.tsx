@@ -6,6 +6,7 @@ import { categories, formatPrice, isAvailableAt, pointById, productById, readine
 import { useStore } from "@/lib/store";
 import { thumbBg } from "@/components/ProductCard";
 import { PointSelect } from "@/components/PointSelect";
+import { NutritionPanel } from "@/components/NutritionPanel";
 
 export function ProductView({ id }: { id: string }) {
   const { t, l, lang, add, pointId } = useStore();
@@ -46,6 +47,8 @@ export function ProductView({ id }: { id: string }) {
           >
             {added ? t("added") : `${t("add")} · ${formatPrice(p.price, lang)}`}
           </button>
+
+          <NutritionPanel productId={p.id} />
         </div>
       </div>
     </div>

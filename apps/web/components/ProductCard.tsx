@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { formatPrice, isAvailableAt, readiness, supplierById, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
+import { compositions, nutritionFor } from "@/lib/composition";
 
 export const thumbBg = (hue: number) =>
   `linear-gradient(135deg, hsl(${hue} 90% 92%), hsl(${(hue + 25) % 360} 85% 82%))`;
@@ -14,6 +15,7 @@ export function ProductCard({ product }: { product: Product }) {
   const available = isAvailableAt(product, pointId);
   const r = readiness(product);
   const s = supplierById(product.supplier);
+  const comp = compositions[product.id];
 
   return (
     <div className={`card ${available ? "" : "dim"}`}>
@@ -29,6 +31,7 @@ export function ProductCard({ product }: { product: Product }) {
         <Link href={`/product/${product.id}/`}><h3>{l(product.name)}</h3></Link>
         <span className="meta">{s.name} · ★ {s.rating}</span>
         <span className="meta">🕒 {t(`ready_${r.key}`, { t: r.time })}</span>
+        {comp && <span className="meta">🔥 {t("kcal_per_portion", { k: nutritionFor(comp, "portion").kcal })}</span>}
         <div className="card-foot">
           <span className="price">{formatPrice(product.price, lang)}</span>
           <button
