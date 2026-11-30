@@ -22,7 +22,7 @@ function pinHtml(p: PickupPoint, on: boolean) {
 }
 
 /**
- * Pickup map. Click anywhere on it (or a pin) to open it full screen; Esc or ✕ closes.
+ * Pickup map, always interactive in place (drag, zoom, tap a pin). "Expand" opens it full screen; Esc or ✕ closes.
  * Tiles: OpenStreetMap, colour-softened in CSS, for the demo (swap for Yandex/Mapbox in Phase 1).
  */
 export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
@@ -52,7 +52,6 @@ export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
         attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
         maxZoom: 19,
       }).addTo(m);
-      m.on("click", () => { if (!fullRef.current) setFull(true); });
       map.current = m;
       ro = new ResizeObserver(() => m.invalidateSize());
       ro.observe(el.current);
@@ -82,9 +81,6 @@ export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
           title: l(p.name),
         })
         .bindPopup(() => popupNode(p), { closeButton: false, offset: [0, 0] })
-        .on("click", () => {
-          if (!fullRef.current) setFull(true);
-        })
         .addTo(m);
       markers.current.set(p.id, mk);
     }
@@ -158,8 +154,8 @@ export function PointsMap({ visibleIds }: { visibleIds: string[] }) {
           <button className="btn ghost" onClick={() => setFull(true)}><Icon name="expand" size={18} /> {t("map_expand")}</button>
         )}
       </div>
-      {!full && <div className="map-hint"><Icon name="expand" size={14} /> {t("map_hint")}</div>}
-      {full && selected && (
+      {!full && !selected && <div className="map-hint"><Icon name="pin" size={14} /> {t("map_hint")}</div>}
+      {selected && (
         <div className="map-hint" style={{ pointerEvents: "auto", background: "#fff", color: "var(--ink)", boxShadow: "var(--shadow-lg)", padding: "10px 10px 10px 16px", gap: 12 }}>
           <Icon name="pin" size={16} style={{ color: "var(--rasp)" }} />
           <b>{l(selected.name)}</b>

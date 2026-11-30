@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { LANGS, pointById, type Lang } from "@/lib/data";
 import { Icon } from "./Icon";
+import { SignIn } from "./Telegram";
 
 export function BrandMark({ size = 36 }: { size?: number }) {
   // A cake slice: the brand's mark.
@@ -51,6 +52,7 @@ export function Header() {
             </select>
             <span aria-hidden>{LANGS.find((x) => x.id === lang)?.label}</span>
           </label>
+          <SignIn />
           <Link href="/cart/" className="cart-btn" aria-label={t("nav_cart")}>
             <Icon name="cart" size={18} />
             <span className="label">{t("nav_cart")}</span>

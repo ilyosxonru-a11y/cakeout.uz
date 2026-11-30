@@ -5,6 +5,8 @@ import { useStore } from "@/lib/store";
 import { regions } from "@/lib/data";
 import { BrandMark } from "./Header";
 import { Icon } from "./Icon";
+import { TgLink } from "./Telegram";
+import { TG } from "@/lib/telegram";
 
 export function Footer() {
   const { t, l } = useStore();
@@ -36,13 +38,15 @@ export function Footer() {
           <div>
             <h4>{t("footer_contact")}</h4>
             <ul>
-              <li><a href="https://t.me/" rel="noopener"><Icon name="send" size={14} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} />Telegram</a></li>
-              <li><a href="https://t.me/" rel="noopener">{t("supplier_cta")}</a></li>
+              <li><TgLink target="bot"><Icon name="send" size={14} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }} />@{TG.bot.username}</TgLink></li>
+              <li><TgLink target="channel">{t("tg_channel_t")} · @{TG.channel.username}</TgLink></li>
+              <li><TgLink target="group">{t("tg_group_t")} · @{TG.group.username}</TgLink></li>
+              <li><TgLink target="bot" start="partner">{t("supplier_cta")}</TgLink></li>
             </ul>
           </div>
         </div>
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} CakeOut · {t("footer")}</span>
+          <span>© {new Date().getFullYear()} CakeOut · {t("footer")} · {t("demo_footer")}</span>
           <span>cakeout.uz</span>
         </div>
       </div>

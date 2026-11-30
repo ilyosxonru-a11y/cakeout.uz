@@ -5,6 +5,8 @@ import { categories, HERO_PHOTO, pointById, points, products, productsForPoint, 
 import { useStore } from "@/lib/store";
 import { Photo, ProductCard } from "@/components/ProductCard";
 import { Icon, type IconName } from "@/components/Icon";
+import { PointsExplorer } from "@/components/PointsExplorer";
+import { TelegramHub } from "@/components/Telegram";
 
 const STEP_ICONS: IconName[] = ["pin", "cart", "ticket"];
 
@@ -23,7 +25,7 @@ export default function Home() {
           <p className="hero-lead">{t("tagline")}</p>
           <div className="actions">
             <Link href="/catalog/" className="btn">{t("hero_cta2")} <Icon name="arrow" size={18} /></Link>
-            <Link href="/points/" className="btn ghost"><Icon name="pin" size={18} /> {t("hero_cta")}</Link>
+            <a href="#map" className="btn ghost"><Icon name="pin" size={18} /> {t("hero_cta")}</a>
           </div>
           <div className="stats">
             <div className="stat"><b>{suppliers.length}+</b><span>{t("stat_bakers")}</span></div>
@@ -45,6 +47,16 @@ export default function Home() {
           </div>
         </div>
       </div>
+
+      <section id="map">
+        <div className="section-head">
+          <div>
+            <h2>{t("map_section")}</h2>
+            <p>{t("points_count", { n: points.length })} · {t("locker")} / {t("kiosk")}</p>
+          </div>
+        </div>
+        <PointsExplorer />
+      </section>
 
       <section>
         <div className="section-head"><h2>{t("categories")}</h2></div>
@@ -82,6 +94,10 @@ export default function Home() {
             </div>
           ))}
         </div>
+      </section>
+
+      <section>
+        <TelegramHub />
       </section>
 
       <section>

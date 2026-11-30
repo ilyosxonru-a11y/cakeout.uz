@@ -7,11 +7,13 @@ import { useStore } from "@/lib/store";
 import { Photo } from "@/components/ProductCard";
 import { PointSelect } from "@/components/PointSelect";
 import { Icon } from "@/components/Icon";
+import { TelegramLogo } from "@/components/Telegram";
+import { openTelegram, TG, tgUrl } from "@/lib/telegram";
 
 const PAY = ["Click", "Payme", "Uzum"] as const;
 
 export default function CartPage() {
-  const { t, l, lang, cart, setQty, clear, pointId } = useStore();
+  const { t, l, lang, cart, setQty, clear, pointId, user, showToast } = useStore();
   const [pay, setPay] = useState<(typeof PAY)[number]>("Click");
   const [phone, setPhone] = useState("+998 ");
   const [done, setDone] = useState<{ code: string; point: string } | null>(null);
@@ -27,7 +29,8 @@ export default function CartPage() {
   const total = lines.reduce((sum, x) => sum + x.p.price * x.qty, 0);
   const point = pointId ? pointById(pointId) : undefined;
   const allAvailable = lines.every((x) => isAvailableAt(x.p, pointId));
-  const phoneOk = phone.replace(/\D/g, "").length === 12;
+  // Signed in with Telegram: the bot already knows the customer, so the phone is optional.
+  const phoneOk = !!user || phone.replace(/\D/g, "").length === 12;
   const canOrder = !!point && allAvailable && phoneOk;
 
   if (done) {
@@ -93,12 +96,13 @@ export default function CartPage() {
           <label>{t("pickup_point")}<PointSelect /></label>
           {!point && <div className="notice"><Icon name="pin" size={16} />{t("pick_point_first")}</div>}
           {point && !allAvailable && <div className="notice"><Icon name="pin" size={16} />{t("unavailable_items")}</div>}
-          <label>
+          {!user && <label>
             {t("phone")}
             <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+998 90 123 45 67" />
-          </label>
-          <div>
-            <div style={{ fontSize: ".86rem", fontWeight: 600, marginBottom: 6 }}>{t("payment")}</div>
+          </label>}
+          <div className="pay-tg">
+            <div className="pay-tg-head"><TelegramLogo size={22} /><b>{t("pay_tg_title")}</b></div>
+            <p>{t("pay_tg_note")}</p>
             <div className="pay">
               {PAY.map((m) => (
                 <button key={m} data-m={m} className={pay === m ? "on" : ""} onClick={() => setPay(m)}>{m}</button>
@@ -107,14 +111,19 @@ export default function CartPage() {
           </div>
           <div className="total"><span className="muted">{t("total")}</span><b>{formatPrice(total, lang)}</b></div>
           <button
-            className="btn block"
+            className="btn tg block"
             disabled={!canOrder}
             onClick={() => {
-              setDone({ code: String(Math.floor(100000 + Math.random() * 900000)), point: point ? l(point.name) : "" });
+              const code = String(Math.floor(100000 + Math.random() * 900000));
+              // Phase 1: the backend saves the order first; the bot then sends a Click/Payme/Uzum
+              // invoice for it (Telegram Payments) and confirms back to the site.
+              if (TG.bot.live) openTelegram(tgUrl("bot", `pay_${code}_${pay.toLowerCase()}`));
+              else showToast(t("tg_soon"));
+              setDone({ code, point: point ? l(point.name) : "" });
               clear();
             }}
           >
-            {t("checkout")} · {pay}
+            <TelegramLogo size={20} /> {t("pay_tg_btn")} · {pay}
           </button>
           <p className="demo">{t("demo_note")}</p>
         </aside>

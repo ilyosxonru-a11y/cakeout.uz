@@ -5,6 +5,7 @@ import { StoreProvider } from "@/lib/store";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { MobileNav } from "@/components/MobileNav";
+import { Toast } from "@/components/Telegram";
 
 // Both fonts cover Latin, Russian and Uzbek Cyrillic (ў ғ қ ҳ). Self-hosted at build time.
 const inter = Inter({ subsets: ["latin", "latin-ext", "cyrillic", "cyrillic-ext"], variable: "--font-inter", display: "swap" });
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="uz" className={`${inter.variable} ${lora.variable}`}>
       <head>
         <link rel="preconnect" href="https://images.unsplash.com" />
+        <link rel="preconnect" href="https://tile.openstreetmap.org" />
       </head>
       <body>
         <StoreProvider>
@@ -29,6 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <main>{children}</main>
           <Footer />
           <MobileNav />
+          <Toast />
         </StoreProvider>
       </body>
     </html>
