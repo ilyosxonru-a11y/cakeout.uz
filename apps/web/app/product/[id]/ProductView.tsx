@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useState } from "react";
 import { categories, formatPrice, isAvailableAt, pointById, productById, readiness, supplierById } from "@/lib/data";
 import { useStore } from "@/lib/store";
-import { thumbBg } from "@/components/ProductCard";
+import { Photo } from "@/components/ProductCard";
 import { PointSelect } from "@/components/PointSelect";
 import { NutritionPanel } from "@/components/NutritionPanel";
+import { Icon } from "@/components/Icon";
 
 export function ProductView({ id }: { id: string }) {
   const { t, l, lang, add, pointId } = useStore();
@@ -17,36 +18,53 @@ export function ProductView({ id }: { id: string }) {
   const cat = categories.find((c) => c.id === p.category)!;
   const available = isAvailableAt(p, pointId);
   const point = pointId ? pointById(pointId) : undefined;
+  const weight = lang === "ru" || lang === "cy" ? p.weight.replace(/\bkg\b/, "кг").replace(/\bg\b/, "г") : p.weight;
 
   return (
     <div className="container">
+      <nav className="crumbs" aria-label="Breadcrumb">
+        <Link href="/catalog/">{t("nav_catalog")}</Link>
+        <span>/</span>
+        <Link href={`/catalog/?cat=${cat.id}`}>{l(cat.name)}</Link>
+      </nav>
       <div className="pdp">
-        <div className="thumb big" style={{ background: thumbBg(p.hue) }}>{p.emoji}</div>
+        <div className="pdp-photo">
+          <Photo id={p.photo} alt={l(p.name)} w={900} h={900} priority />
+          <span className={`tag ${p.preorder ? "pre" : "stock"}`}>{p.preorder ? t("preorder") : t("in_stock")}</span>
+        </div>
         <div>
-          <Link href="/catalog/" className="meta">← {cat.emoji} {l(cat.name)}</Link>
-          <h1 style={{ marginTop: 8 }}>{l(p.name)}</h1>
+          <h1>{l(p.name)}</h1>
           <div className="price">{formatPrice(p.price, lang)}</div>
-          <p>{l(p.description)}</p>
+          <p className="lead">{l(p.description)}</p>
 
-          <div className="info">
-            <div className="info-row"><span>{t("supplier")}</span><span>{s.name} · ★ {s.rating} · {s.orders} {t("orders")}</span></div>
-            <div className="info-row"><span>{t("weight")}</span><span>{lang === "ru" || lang === "cy" ? p.weight.replace(/\bkg\b/, "кг").replace(/\bg\b/, "г") : p.weight}</span></div>
-            <div className="info-row"><span>🕒</span><span>{t(`ready_${r.key}`, { t: r.time })}</span></div>
-            {p.preorder && <div className="info-row"><span>{t("preorder")}</span><span>{t("order_before", { h: s.cutoffHour })}</span></div>}
-            <div className="info-row"><span>{t("pickup_point")}</span><span>{point ? l(point.name) : "—"}</span></div>
+          <div className="supplier-row">
+            <div className="supplier-avatar"><Icon name="chef" size={22} /></div>
+            <div style={{ flex: 1 }}>
+              <b>{s.name}</b>
+              <span className="meta">{t("supplier")} · {s.orders} {t("orders")}</span>
+            </div>
+            <span className="meta" style={{ color: "var(--ink)", fontWeight: 700 }}><Icon name="star" size={16} style={{ color: "var(--honey)", fill: "var(--honey)" }} />{s.rating}</span>
           </div>
 
-          <div style={{ marginTop: 16 }}><PointSelect /></div>
-          {!available && <div className="notice">{t("not_here")}</div>}
+          <div className="facts">
+            <div className="fact"><Icon name="clock" size={18} /><div><span>{t("ready_label")}</span><b>{t(`ready_${r.key}`, { t: r.time })}</b></div></div>
+            <div className="fact"><Icon name="scale" size={18} /><div><span>{t("weight")}</span><b>{weight}</b></div></div>
+            {p.preorder && <div className="fact"><Icon name="chef" size={18} /><div><span>{t("preorder")}</span><b>{t("order_before", { h: s.cutoffHour })}</b></div></div>}
+            <div className="fact"><Icon name="pin" size={18} /><div><span>{t("pickup_point")}</span><b>{point ? l(point.name) : "—"}</b></div></div>
+          </div>
 
-          <button
-            className="btn block"
-            style={{ marginTop: 20 }}
-            disabled={!available}
-            onClick={() => { add(p.id); setAdded(true); setTimeout(() => setAdded(false), 1200); }}
-          >
-            {added ? t("added") : `${t("add")} · ${formatPrice(p.price, lang)}`}
-          </button>
+          <div className="buy">
+            <PointSelect />
+            {!available && <div className="notice"><Icon name="pin" size={16} />{t("not_here")}</div>}
+            <button
+              className="btn block"
+              disabled={!available}
+              onClick={() => { add(p.id); setAdded(true); setTimeout(() => setAdded(false), 1200); }}
+            >
+              <Icon name={added ? "check" : "cart"} size={18} />
+              {added ? t("added") : `${t("add")} · ${formatPrice(p.price, lang)}`}
+            </button>
+          </div>
 
           <NutritionPanel productId={p.id} />
         </div>

@@ -12,7 +12,7 @@ export const LANGS: { id: Lang; label: string; name: string; html: string }[] = 
 export type L10n = { uz: string; ru: string; en: string; cy?: string };
 
 export type Region = { id: string; name: L10n };
-export type Category = { id: string; name: L10n; emoji: string };
+export type Category = { id: string; photo: string; name: L10n; emoji: string };
 
 export type PickupPoint = {
   id: string;
@@ -36,6 +36,7 @@ export type Supplier = {
 
 export type Product = {
   id: string;
+  photo: string; // Unsplash photo id (demo); suppliers upload their own in Phase 1
   supplier: string;
   category: string;
   name: L10n;
@@ -55,10 +56,10 @@ export const regions: Region[] = [
 ];
 
 export const categories: Category[] = [
-  { id: "cakes", name: { uz: "Tortlar", ru: "Торты", en: "Cakes" }, emoji: "🎂" },
-  { id: "desserts", name: { uz: "Desertlar", ru: "Десерты", en: "Desserts" }, emoji: "🍰" },
-  { id: "cookies", name: { uz: "Pechenyelar", ru: "Печенье", en: "Cookies" }, emoji: "🍪" },
-  { id: "national", name: { uz: "Milliy shirinliklar", ru: "Национальные сладости", en: "Traditional sweets" }, emoji: "🥮" },
+  { id: "cakes", photo: "1586788680434-30d324b2d46f", name: { uz: "Tortlar", ru: "Торты", en: "Cakes" }, emoji: "🎂" },
+  { id: "desserts", photo: "1714385905983-6f8e06fffae1", name: { uz: "Desertlar", ru: "Десерты", en: "Desserts" }, emoji: "🍰" },
+  { id: "cookies", photo: "1499636136210-6f4ee915583e", name: { uz: "Pechenyelar", ru: "Печенье", en: "Cookies" }, emoji: "🍪" },
+  { id: "national", photo: "1767796775779-5c39039afb06", name: { uz: "Milliy shirinliklar", ru: "Национальные сладости", en: "Traditional sweets" }, emoji: "🥮" },
 ];
 
 export const points: PickupPoint[] = [
@@ -81,18 +82,18 @@ export const suppliers: Supplier[] = [
 ];
 
 export const products: Product[] = [
-  { id: "napoleon", supplier: "shirin-uy", category: "cakes", name: { uz: "Napoleon torti", ru: "Торт Наполеон", en: "Napoleon cake" }, description: { uz: "Yupqa qatlamli xamir va vanilli krem. Oilaviy retsept.", ru: "Тонкие слои теста и ванильный крем. Семейный рецепт.", en: "Thin layers of pastry and vanilla cream. A family recipe." }, price: 185000, weight: "1.2 kg", preorder: true, emoji: "🎂", hue: 38 },
-  { id: "medovik", supplier: "malika-bakes", category: "cakes", name: { uz: "Medovik", ru: "Медовик", en: "Honey cake (Medovik)" }, description: { uz: "Asalli korjlar va smetanali krem.", ru: "Медовые коржи и сметанный крем.", en: "Honey sponge layers with sour cream frosting." }, price: 165000, weight: "1 kg", preorder: true, emoji: "🍯", hue: 30 },
-  { id: "red-velvet", supplier: "malika-bakes", category: "cakes", name: { uz: "Red Velvet", ru: "Красный бархат", en: "Red Velvet" }, description: { uz: "Qizil biskvit va krem-pishloq.", ru: "Красный бисквит и крем-сыр.", en: "Red sponge with cream cheese frosting." }, price: 210000, weight: "1.3 kg", preorder: true, emoji: "❤️", hue: 350 },
-  { id: "tiramisu", supplier: "shirin-uy", category: "desserts", name: { uz: "Tiramisu (stakanda)", ru: "Тирамису (в стакане)", en: "Tiramisu (in a cup)" }, description: { uz: "Maskarpone, qahva va kakao.", ru: "Маскарпоне, кофе и какао.", en: "Mascarpone, coffee and cocoa." }, price: 38000, weight: "180 g", preorder: false, emoji: "☕", hue: 25 },
-  { id: "cheesecake", supplier: "malika-bakes", category: "desserts", name: { uz: "San-Sebastyan chizkeyki", ru: "Чизкейк Сан-Себастьян", en: "San Sebastian cheesecake" }, description: { uz: "Kuydirilgan ustki qism, kremli ichki.", ru: "Карамелизированный верх, кремовая середина.", en: "Caramelized top, creamy center." }, price: 42000, weight: "150 g", preorder: false, emoji: "🍰", hue: 45 },
-  { id: "choco-cookie", supplier: "cookie-lab", category: "cookies", name: { uz: "Shokoladli pechenye (6 dona)", ru: "Шоколадное печенье (6 шт)", en: "Chocolate chip cookies (6 pcs)" }, description: { uz: "Belgiya shokoladi bilan qo'lda pishirilgan.", ru: "Ручная выпечка с бельгийским шоколадом.", en: "Hand-baked with Belgian chocolate." }, price: 45000, weight: "6 × 60 g", preorder: false, emoji: "🍪", hue: 28 },
-  { id: "oat-cookie", supplier: "cookie-lab", category: "cookies", name: { uz: "Suli pechenyesi (6 dona)", ru: "Овсяное печенье (6 шт)", en: "Oatmeal cookies (6 pcs)" }, description: { uz: "Suli, mayiz va dolchin.", ru: "Овсянка, изюм и корица.", en: "Oats, raisins and cinnamon." }, price: 36000, weight: "6 × 55 g", preorder: false, emoji: "🌾", hue: 40 },
-  { id: "macarons", supplier: "registon-sweets", category: "cookies", name: { uz: "Makaronlar (12 dona)", ru: "Макаруны (12 шт)", en: "Macarons (12 pcs)" }, description: { uz: "Bodom unidan, 6 xil ta'm.", ru: "Из миндальной муки, 6 вкусов.", en: "Made with almond flour, 6 flavors." }, price: 96000, weight: "12 × 15 g", preorder: false, emoji: "🌈", hue: 300 },
-  { id: "pashmak", supplier: "buxoro-halva", category: "national", name: { uz: "Pashmak", ru: "Пашмак", en: "Pashmak" }, description: { uz: "An'anaviy ipaksimon shirinlik.", ru: "Традиционная сладость, тонкая как шёлк.", en: "A traditional sweet, as fine as silk." }, price: 28000, weight: "300 g", preorder: false, emoji: "🥮", hue: 48 },
-  { id: "halva", supplier: "buxoro-halva", category: "national", name: { uz: "Buxoro holvasi", ru: "Бухарская халва", en: "Bukhara halva" }, description: { uz: "Kunjut va yong'oqli holva.", ru: "Халва с кунжутом и орехами.", en: "Halva with sesame and walnuts." }, price: 52000, weight: "500 g", preorder: false, emoji: "🌰", hue: 35 },
-  { id: "honey-cake-smk", supplier: "registon-sweets", category: "cakes", name: { uz: "Samarqand bayram torti", ru: "Самаркандский праздничный торт", en: "Samarkand celebration cake" }, description: { uz: "Yong'oq va karamelli to'rt qavatli tort.", ru: "Четырёхъярусный торт с орехами и карамелью.", en: "Four-tier cake with walnuts and caramel." }, price: 260000, weight: "2 kg", preorder: true, emoji: "🎉", hue: 15 },
-  { id: "eclairs", supplier: "cookie-lab", category: "desserts", name: { uz: "Ekler (4 dona)", ru: "Эклеры (4 шт)", en: "Éclairs (4 pcs)" }, description: { uz: "Vanil va shokolad kremi bilan.", ru: "С ванильным и шоколадным кремом.", en: "With vanilla and chocolate cream." }, price: 48000, weight: "4 × 70 g", preorder: false, emoji: "🥐", hue: 20 },
+  { id: "napoleon", photo: "1651484396889-5de94b4d2a8b", supplier: "shirin-uy", category: "cakes", name: { uz: "Napoleon torti", ru: "Торт Наполеон", en: "Napoleon cake" }, description: { uz: "Yupqa qatlamli xamir va vanilli krem. Oilaviy retsept.", ru: "Тонкие слои теста и ванильный крем. Семейный рецепт.", en: "Thin layers of pastry and vanilla cream. A family recipe." }, price: 185000, weight: "1.2 kg", preorder: true, emoji: "🎂", hue: 38 },
+  { id: "medovik", photo: "1624000961428-eeece184988b", supplier: "malika-bakes", category: "cakes", name: { uz: "Medovik", ru: "Медовик", en: "Honey cake (Medovik)" }, description: { uz: "Asalli korjlar va smetanali krem.", ru: "Медовые коржи и сметанный крем.", en: "Honey sponge layers with sour cream frosting." }, price: 165000, weight: "1 kg", preorder: true, emoji: "🍯", hue: 30 },
+  { id: "red-velvet", photo: "1779885580469-28385974ca80", supplier: "malika-bakes", category: "cakes", name: { uz: "Red Velvet", ru: "Красный бархат", en: "Red Velvet" }, description: { uz: "Qizil biskvit va krem-pishloq.", ru: "Красный бисквит и крем-сыр.", en: "Red sponge with cream cheese frosting." }, price: 210000, weight: "1.3 kg", preorder: true, emoji: "❤️", hue: 350 },
+  { id: "tiramisu", photo: "1647784057692-7c7116f86c7d", supplier: "shirin-uy", category: "desserts", name: { uz: "Tiramisu (stakanda)", ru: "Тирамису (в стакане)", en: "Tiramisu (in a cup)" }, description: { uz: "Maskarpone, qahva va kakao.", ru: "Маскарпоне, кофе и какао.", en: "Mascarpone, coffee and cocoa." }, price: 38000, weight: "180 g", preorder: false, emoji: "☕", hue: 25 },
+  { id: "cheesecake", photo: "1759303380841-55c09244fd2b", supplier: "malika-bakes", category: "desserts", name: { uz: "San-Sebastyan chizkeyki", ru: "Чизкейк Сан-Себастьян", en: "San Sebastian cheesecake" }, description: { uz: "Kuydirilgan ustki qism, kremli ichki.", ru: "Карамелизированный верх, кремовая середина.", en: "Caramelized top, creamy center." }, price: 42000, weight: "150 g", preorder: false, emoji: "🍰", hue: 45 },
+  { id: "choco-cookie", photo: "1782227149180-2d321c5042ed", supplier: "cookie-lab", category: "cookies", name: { uz: "Shokoladli pechenye (6 dona)", ru: "Шоколадное печенье (6 шт)", en: "Chocolate chip cookies (6 pcs)" }, description: { uz: "Belgiya shokoladi bilan qo'lda pishirilgan.", ru: "Ручная выпечка с бельгийским шоколадом.", en: "Hand-baked with Belgian chocolate." }, price: 45000, weight: "6 × 60 g", preorder: false, emoji: "🍪", hue: 28 },
+  { id: "oat-cookie", photo: "1631311253861-52eaf0337adb", supplier: "cookie-lab", category: "cookies", name: { uz: "Suli pechenyesi (6 dona)", ru: "Овсяное печенье (6 шт)", en: "Oatmeal cookies (6 pcs)" }, description: { uz: "Suli, mayiz va dolchin.", ru: "Овсянка, изюм и корица.", en: "Oats, raisins and cinnamon." }, price: 36000, weight: "6 × 55 g", preorder: false, emoji: "🌾", hue: 40 },
+  { id: "macarons", photo: "1558024920-b41e1887dc32", supplier: "registon-sweets", category: "cookies", name: { uz: "Makaronlar (12 dona)", ru: "Макаруны (12 шт)", en: "Macarons (12 pcs)" }, description: { uz: "Bodom unidan, 6 xil ta'm.", ru: "Из миндальной муки, 6 вкусов.", en: "Made with almond flour, 6 flavors." }, price: 96000, weight: "12 × 15 g", preorder: false, emoji: "🌈", hue: 300 },
+  { id: "pashmak", photo: "1767796778102-d1ef47db498c", supplier: "buxoro-halva", category: "national", name: { uz: "Pashmak", ru: "Пашмак", en: "Pashmak" }, description: { uz: "An'anaviy ipaksimon shirinlik.", ru: "Традиционная сладость, тонкая как шёлк.", en: "A traditional sweet, as fine as silk." }, price: 28000, weight: "300 g", preorder: false, emoji: "🥮", hue: 48 },
+  { id: "halva", photo: "1777080841879-c1ab2be3eec6", supplier: "buxoro-halva", category: "national", name: { uz: "Buxoro holvasi", ru: "Бухарская халва", en: "Bukhara halva" }, description: { uz: "Kunjut va yong'oqli holva.", ru: "Халва с кунжутом и орехами.", en: "Halva with sesame and walnuts." }, price: 52000, weight: "500 g", preorder: false, emoji: "🌰", hue: 35 },
+  { id: "honey-cake-smk", photo: "1647610872394-ad9740602c6e", supplier: "registon-sweets", category: "cakes", name: { uz: "Samarqand bayram torti", ru: "Самаркандский праздничный торт", en: "Samarkand celebration cake" }, description: { uz: "Yong'oq va karamelli to'rt qavatli tort.", ru: "Четырёхъярусный торт с орехами и карамелью.", en: "Four-tier cake with walnuts and caramel." }, price: 260000, weight: "2 kg", preorder: true, emoji: "🎉", hue: 15 },
+  { id: "eclairs", photo: "1616534900667-d1e0ec646975", supplier: "cookie-lab", category: "desserts", name: { uz: "Ekler (4 dona)", ru: "Эклеры (4 шт)", en: "Éclairs (4 pcs)" }, description: { uz: "Vanil va shokolad kremi bilan.", ru: "С ванильным и шоколадным кремом.", en: "With vanilla and chocolate cream." }, price: 48000, weight: "4 × 70 g", preorder: false, emoji: "🥐", hue: 20 },
 ];
 
 export const supplierById = (id: string) => suppliers.find((s) => s.id === id)!;
@@ -126,3 +127,9 @@ export function readiness(product: Product, now = new Date()): Readiness {
 const CURRENCY: Record<Lang, string> = { uz: "so'm", cy: "сўм", ru: "сум", en: "UZS" };
 export const formatPrice = (n: number, lang: Lang = "uz") =>
   n.toLocaleString("ru-RU").replace(/\s/g, " ") + " " + CURRENCY[lang];
+
+/** Demo photos are served by Unsplash's image CDN, resized on the fly. */
+export const photoUrl = (id: string, w: number, h?: number) =>
+  `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&q=72&w=${w}${h ? `&h=${h}` : ""}`;
+
+export const HERO_PHOTO = "1773578212047-f8f2051f0ff8";

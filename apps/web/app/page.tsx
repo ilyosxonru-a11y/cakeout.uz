@@ -1,34 +1,82 @@
 "use client";
 
 import Link from "next/link";
-import { productsForPoint } from "@/lib/data";
+import { categories, HERO_PHOTO, pointById, points, products, productsForPoint, suppliers } from "@/lib/data";
 import { useStore } from "@/lib/store";
-import { ProductCard } from "@/components/ProductCard";
+import { Photo, ProductCard } from "@/components/ProductCard";
+import { Icon, type IconName } from "@/components/Icon";
+
+const STEP_ICONS: IconName[] = ["pin", "cart", "ticket"];
 
 export default function Home() {
-  const { t, pointId } = useStore();
-  const popular = productsForPoint(pointId).slice(0, 4);
+  const { t, l, pointId } = useStore();
+  const popular = productsForPoint(pointId).slice(0, 8);
+  const rating = (suppliers.reduce((a, s) => a + s.rating, 0) / suppliers.length).toFixed(1);
+  const ticketPoint = (pointId && pointById(pointId)) || points[0];
 
   return (
     <div className="container">
       <div className="hero">
         <div>
-          <h1>Cake<span>Out</span> 🍰</h1>
-          <p>{t("tagline")}</p>
+          <div className="eyebrow">{t("hero_eyebrow")}</div>
+          <h1>{t("hero_title")}</h1>
+          <p className="hero-lead">{t("tagline")}</p>
           <div className="actions">
-            <Link href="/points/" className="btn">📍 {t("hero_cta")}</Link>
-            <Link href="/catalog/" className="btn ghost">{t("hero_cta2")}</Link>
+            <Link href="/catalog/" className="btn">{t("hero_cta2")} <Icon name="arrow" size={18} /></Link>
+            <Link href="/points/" className="btn ghost"><Icon name="pin" size={18} /> {t("hero_cta")}</Link>
+          </div>
+          <div className="stats">
+            <div className="stat"><b>{suppliers.length}+</b><span>{t("stat_bakers")}</span></div>
+            <div className="stat"><b>{points.length}</b><span>{t("stat_points")}</span></div>
+            <div className="stat"><b>{rating}</b><span>{t("stat_rating")}</span></div>
           </div>
         </div>
-        <div className="hero-art" aria-hidden>🎂</div>
+
+        <div className="hero-visual">
+          <div className="hero-photo">
+            <Photo id={HERO_PHOTO} alt="" w={720} h={900} priority />
+          </div>
+          <div className="rating-pill"><Icon name="star" size={16} /> {rating}</div>
+          {/* The pickup ticket: what the customer gets when the order lands in the locker */}
+          <div className="ticket" aria-hidden>
+            <div className="ticket-head"><span className="ok"><Icon name="check" size={15} /></span>{t("ticket_title")}</div>
+            <div className="ticket-code">684 158</div>
+            <div className="ticket-foot"><span>{l(ticketPoint.name)}</span><span>{t("ticket_cell")} B-12</span></div>
+          </div>
+        </div>
       </div>
+
+      <section>
+        <div className="section-head"><h2>{t("categories")}</h2></div>
+        <div className="cats">
+          {categories.map((c) => (
+            <Link key={c.id} href={`/catalog/?cat=${c.id}`} className="cat">
+              <Photo id={c.photo} alt="" w={480} h={360} />
+              <div className="cat-label">
+                <b>{l(c.name)}</b>
+                <span>{t("cat_count", { n: products.filter((p) => p.category === c.id).length })}</span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <div className="section-head">
+          <h2>{t("popular")}</h2>
+          <Link href="/catalog/" className="link">{t("see_all")} <Icon name="arrow" size={16} /></Link>
+        </div>
+        <div className="grid">
+          {popular.map((p) => <ProductCard key={p.id} product={p} />)}
+        </div>
+      </section>
 
       <section>
         <div className="section-head"><h2>{t("how_title")}</h2></div>
         <div className="steps">
-          {([1, 2, 3] as const).map((n) => (
+          {([1, 2, 3] as const).map((n, i) => (
             <div className="step" key={n}>
-              <div className="num">{n}</div>
+              <div className="step-icon"><Icon name={STEP_ICONS[i]} size={26} /></div>
               <h3>{t(`how_${n}_t`)}</h3>
               <p>{t(`how_${n}_d`)}</p>
             </div>
@@ -37,22 +85,16 @@ export default function Home() {
       </section>
 
       <section>
-        <div className="section-head">
-          <h2>{t("popular")}</h2>
-          <Link href="/catalog/" className="link">{t("see_all")} →</Link>
-        </div>
-        <div className="grid">
-          {popular.map((p) => <ProductCard key={p.id} product={p} />)}
-        </div>
-      </section>
-
-      <section>
         <div className="cta">
-          <div>
+          <div className="cta-text">
+            <div className="eyebrow" style={{ color: "#f3a3b6" }}>CakeOut Partners</div>
             <h2>{t("supplier_title")}</h2>
             <p>{t("supplier_text")}</p>
+            <a className="btn" href="https://t.me/" rel="noopener">{t("supplier_cta")} <Icon name="arrow" size={18} /></a>
           </div>
-          <a className="btn" href="https://t.me/" rel="noopener">{t("supplier_cta")}</a>
+          <div className="cta-photo">
+            <Photo id="1583338917451-face2751d8d5" alt="" w={720} h={540} />
+          </div>
         </div>
       </section>
     </div>

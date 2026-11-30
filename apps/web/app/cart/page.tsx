@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { formatPrice, isAvailableAt, pointById, productById, supplierById, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
-import { thumbBg } from "@/components/ProductCard";
+import { Photo } from "@/components/ProductCard";
 import { PointSelect } from "@/components/PointSelect";
+import { Icon } from "@/components/Icon";
 
 const PAY = ["Click", "Payme", "Uzum"] as const;
 
@@ -32,11 +33,13 @@ export default function CartPage() {
   if (done) {
     return (
       <div className="container success">
-        <div style={{ fontSize: "4rem" }}>🎉</div>
         <h1>{t("success_title")}</h1>
-        <p>{t("success_text")}</p>
-        <span className="meta">{t("your_code")} · {done.point}</span>
-        <div className="code">{done.code}</div>
+        <p className="muted">{t("success_text")}</p>
+        <div className="ticket" style={{ marginTop: 10 }}>
+          <div className="ticket-head"><span className="ok"><Icon name="check" size={15} /></span>{t("your_code")}</div>
+          <div className="ticket-code">{done.code.slice(0, 3)} {done.code.slice(3)}</div>
+          <div className="ticket-foot"><span>{done.point}</span><span>{t("ticket_cell")} B-12</span></div>
+        </div>
         <p className="demo">{t("demo_note")}</p>
         <Link href="/catalog/" className="btn ghost">{t("to_catalog")}</Link>
       </div>
@@ -46,56 +49,63 @@ export default function CartPage() {
   if (!lines.length) {
     return (
       <div className="container empty">
-        <div style={{ fontSize: "4rem" }}>🛒</div>
+        <div className="empty-ico"><Icon name="cart" size={36} /></div>
         <h2>{t("cart_empty")}</h2>
-        <Link href="/catalog/" className="btn">{t("to_catalog")}</Link>
+        <Link href="/catalog/" className="btn">{t("to_catalog")} <Icon name="arrow" size={18} /></Link>
       </div>
     );
   }
 
   return (
     <div className="container">
+      <div className="page-head" style={{ marginBottom: 20 }}><h1>{t("nav_cart")}</h1></div>
       <div className="cart-layout">
         <div>
           {[...bySupplier.entries()].map(([sid, items]) => (
             <div className="group" key={sid}>
-              <h3>{t("from_supplier")} {supplierById(sid).name}</h3>
-              {items.map(({ p, qty }) => (
-                <div className="line" key={p.id}>
-                  <div className="mini" style={{ background: thumbBg(p.hue), opacity: isAvailableAt(p, pointId) ? 1 : 0.4 }}>{p.emoji}</div>
-                  <div>
-                    <Link href={`/product/${p.id}/`}><strong>{l(p.name)}</strong></Link>
-                    <div className="meta">{formatPrice(p.price, lang)}</div>
-                    {!isAvailableAt(p, pointId) && <div className="meta" style={{ color: "var(--warn)" }}>{t("not_here")}</div>}
+              <div className="group-head"><Icon name="chef" size={16} />{t("from_supplier")} {supplierById(sid).name}</div>
+              {items.map(({ p, qty }) => {
+                const ok = isAvailableAt(p, pointId);
+                return (
+                  <div className="line" key={p.id}>
+                    <Link href={`/product/${p.id}/`} className="mini" style={{ opacity: ok ? 1 : 0.4 }}>
+                      <Photo id={p.photo} alt={l(p.name)} w={144} h={144} />
+                    </Link>
+                    <div>
+                      <Link href={`/product/${p.id}/`}><strong>{l(p.name)}</strong></Link>
+                      <div className="meta">{formatPrice(p.price, lang)}</div>
+                      {!ok && <div className="meta" style={{ color: "#8a5a14" }}>{t("not_here")}</div>}
+                    </div>
+                    <div className="qty">
+                      <button onClick={() => setQty(p.id, qty - 1)} aria-label={t("remove")}><Icon name="minus" size={16} /></button>
+                      <span>{qty}</span>
+                      <button onClick={() => setQty(p.id, qty + 1)} aria-label="+1"><Icon name="plus" size={16} /></button>
+                    </div>
                   </div>
-                  <div className="qty">
-                    <button onClick={() => setQty(p.id, qty - 1)} aria-label={t("remove")}>−</button>
-                    <span>{qty}</span>
-                    <button onClick={() => setQty(p.id, qty + 1)}>+</button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ))}
         </div>
 
         <aside className="summary">
+          <h2>{t("checkout")}</h2>
           <label>{t("pickup_point")}<PointSelect /></label>
-          {!point && <div className="notice" style={{ marginTop: 0 }}>{t("pick_point_first")}</div>}
-          {point && !allAvailable && <div className="notice" style={{ marginTop: 0 }}>{t("unavailable_items")}</div>}
+          {!point && <div className="notice"><Icon name="pin" size={16} />{t("pick_point_first")}</div>}
+          {point && !allAvailable && <div className="notice"><Icon name="pin" size={16} />{t("unavailable_items")}</div>}
           <label>
             {t("phone")}
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="+998 90 123 45 67" />
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+998 90 123 45 67" />
           </label>
           <div>
-            <div style={{ fontSize: ".9rem", fontWeight: 600, marginBottom: 6 }}>{t("payment")}</div>
+            <div style={{ fontSize: ".86rem", fontWeight: 600, marginBottom: 6 }}>{t("payment")}</div>
             <div className="pay">
               {PAY.map((m) => (
-                <button key={m} className={pay === m ? "on" : ""} onClick={() => setPay(m)}>{m}</button>
+                <button key={m} data-m={m} className={pay === m ? "on" : ""} onClick={() => setPay(m)}>{m}</button>
               ))}
             </div>
           </div>
-          <div className="total"><span>{t("total")}</span><span>{formatPrice(total, lang)}</span></div>
+          <div className="total"><span className="muted">{t("total")}</span><b>{formatPrice(total, lang)}</b></div>
           <button
             className="btn block"
             disabled={!canOrder}

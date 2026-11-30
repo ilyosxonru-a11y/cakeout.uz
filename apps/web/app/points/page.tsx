@@ -1,14 +1,15 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useState } from "react";
 import { points, regions } from "@/lib/data";
 import { useStore } from "@/lib/store";
-import Link from "next/link";
+import { Icon } from "@/components/Icon";
 
 const PointsMap = dynamic(() => import("@/components/PointsMap").then((m) => m.PointsMap), {
   ssr: false,
-  loading: () => <div className="map" />,
+  loading: () => <div className="map-shell" />,
 });
 
 export default function Points() {
@@ -18,8 +19,11 @@ export default function Points() {
 
   return (
     <div className="container">
+      <div className="page-head">
+        <h1>{t("choose_point")}</h1>
+        <p className="muted" style={{ marginTop: 6 }}>{t("points_count", { n: shown.length })} · {t("locker")} / {t("kiosk")}</p>
+      </div>
       <div className="toolbar">
-        <h2 style={{ marginRight: "auto" }}>{t("choose_point")}</h2>
         <div className="chips">
           <button className={`chip ${!region ? "on" : ""}`} onClick={() => setRegion(null)}>{t("all")}</button>
           {regions.map((r) => (
@@ -27,23 +31,25 @@ export default function Points() {
           ))}
         </div>
       </div>
-      <div className="points-layout" style={{ marginTop: 0 }}>
+      <div className="points-layout">
         <PointsMap visibleIds={shown.map((p) => p.id)} />
         <div className="point-list">
           {shown.map((p) => {
             const on = p.id === pointId;
             return (
-              <div key={p.id} className={`point ${on ? "on" : ""}`}>
-                <div className="row">
-                  <strong>{p.kind === "locker" ? "🧊" : "🏪"} {l(p.name)}</strong>
-                  <span className="meta">{p.kind === "locker" ? t("locker") : t("kiosk")}</span>
-                </div>
-                <span className="meta">{l(p.address)} · {p.hours}</span>
-                <div className="row" style={{ marginTop: 6 }}>
-                  <button className={`btn small ${on ? "" : "ghost"}`} onClick={() => setPointId(p.id)}>
-                    {on ? `✓ ${t("selected")}` : t("select")}
-                  </button>
-                  {on && <Link href="/catalog/" className="link">{t("nav_catalog")} →</Link>}
+              <div key={p.id} className={`point ${on ? "on" : ""}`} onClick={() => setPointId(p.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setPointId(p.id)}>
+                <div className={`point-ico ${p.kind}`}><Icon name={p.kind === "locker" ? "locker" : "store"} size={22} /></div>
+                <div>
+                  <b>{l(p.name)}</b>
+                  <span className="meta">{l(p.address)}</span>
+                  <div className="row">
+                    <span className="meta"><Icon name="clock" size={14} />{p.hours}</span>
+                    {on ? (
+                      <Link href="/catalog/" className="link" onClick={(e) => e.stopPropagation()}>{t("nav_catalog")} <Icon name="arrow" size={15} /></Link>
+                    ) : (
+                      <span className="meta" style={{ fontWeight: 600, color: "var(--ink-2)" }}>{t("select")}</span>
+                    )}
+                  </div>
                 </div>
               </div>
             );

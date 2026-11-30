@@ -2,12 +2,25 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { formatPrice, isAvailableAt, readiness, supplierById, type Product } from "@/lib/data";
+import { formatPrice, isAvailableAt, photoUrl, readiness, supplierById, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { compositions, nutritionFor } from "@/lib/composition";
+import { Icon } from "./Icon";
 
-export const thumbBg = (hue: number) =>
-  `linear-gradient(135deg, hsl(${hue} 90% 92%), hsl(${(hue + 25) % 360} 85% 82%))`;
+export function Photo({ id, alt, w, h, className, priority }: { id: string; alt: string; w: number; h: number; className?: string; priority?: boolean }) {
+  return (
+    <img
+      className={className}
+      src={photoUrl(id, w, h)}
+      srcSet={`${photoUrl(id, w, h)} 1x, ${photoUrl(id, w * 2, h * 2)} 2x`}
+      alt={alt}
+      width={w}
+      height={h}
+      loading={priority ? "eager" : "lazy"}
+      decoding="async"
+    />
+  );
+}
 
 export function ProductCard({ product }: { product: Product }) {
   const { t, l, lang, add, pointId } = useStore();
@@ -16,37 +29,41 @@ export function ProductCard({ product }: { product: Product }) {
   const r = readiness(product);
   const s = supplierById(product.supplier);
   const comp = compositions[product.id];
+  const href = `/product/${product.id}/`;
 
   return (
-    <div className={`card ${available ? "" : "dim"}`}>
-      <Link href={`/product/${product.id}/`}>
-        <div className="thumb" style={{ background: thumbBg(product.hue) }}>
-          <span className={`tag ${product.preorder ? "pre" : "stock"}`}>
-            {product.preorder ? t("preorder") : t("in_stock")}
-          </span>
-          {product.emoji}
-        </div>
+    <article className={`card ${available ? "" : "dim"}`}>
+      <Link href={href} className="card-photo">
+        <Photo id={product.photo} alt={l(product.name)} w={480} h={360} />
+        <span className={`tag ${product.preorder ? "pre" : "stock"}`}>{product.preorder ? t("preorder") : t("in_stock")}</span>
+        {!available && <span className="tag off">{t("not_here_short")}</span>}
       </Link>
       <div className="card-body">
-        <Link href={`/product/${product.id}/`}><h3>{l(product.name)}</h3></Link>
-        <span className="meta">{s.name} · ★ {s.rating}</span>
-        <span className="meta">🕒 {t(`ready_${r.key}`, { t: r.time })}</span>
-        {comp && <span className="meta">🔥 {t("kcal_per_portion", { k: nutritionFor(comp, "portion").kcal })}</span>}
+        <div className="card-supplier">
+          <span>{s.name}</span>
+          <span className="rate"><Icon name="star" size={13} />{s.rating}</span>
+        </div>
+        <Link href={href}><h3>{l(product.name)}</h3></Link>
+        <div className="card-facts">
+          <span className="meta"><Icon name="clock" size={14} />{t(`ready_${r.key}`, { t: r.time })}</span>
+          {comp && <span className="meta"><Icon name="flame" size={14} />{t("kcal_per_portion", { k: nutritionFor(comp, "portion").kcal })}</span>}
+        </div>
         <div className="card-foot">
           <span className="price">{formatPrice(product.price, lang)}</span>
           <button
-            className="btn small"
+            className={`add ${justAdded ? "done" : ""}`}
             disabled={!available}
+            aria-label={`${t("add")}: ${l(product.name)}`}
             onClick={() => {
               add(product.id);
               setJustAdded(true);
               setTimeout(() => setJustAdded(false), 1200);
             }}
           >
-            {justAdded ? t("added") : t("add")}
+            <Icon name={justAdded ? "check" : "plus"} size={20} />
           </button>
         </div>
       </div>
-    </div>
+    </article>
   );
 }
