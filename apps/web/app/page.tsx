@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { categories, products, productsForPoint } from "@/lib/data";
+import { categories, HERO_PHOTO, pointById, points, products, productsForPoint, suppliers } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { Photo, ProductCard } from "@/components/ProductCard";
 import { Icon, type IconName } from "@/components/Icon";
@@ -13,12 +13,50 @@ const STEP_ICONS: IconName[] = ["pin", "cart", "ticket"];
 export default function Home() {
   const { t, l, pointId } = useStore();
   const popular = productsForPoint(pointId).slice(0, 8);
+  const rating = (suppliers.reduce((a, s) => a + s.rating, 0) / suppliers.length).toFixed(1);
+  const ticketPoint = (pointId && pointById(pointId)) || points[0];
 
   return (
     <div className="container">
-      <div id="map" className="map-hero-wrap">
-        <MapHero />
+      <div className="hero">
+        <div>
+          <div className="eyebrow">{t("hero_eyebrow")}</div>
+          <h1>{t("hero_title")}</h1>
+          <p className="hero-lead">{t("tagline")}</p>
+          <div className="actions">
+            <Link href="/catalog/" className="btn">{t("hero_cta2")} <Icon name="arrow" size={18} /></Link>
+            <a href="#map" className="btn ghost"><Icon name="pin" size={18} /> {t("hero_cta")}</a>
+          </div>
+          <div className="stats">
+            <div className="stat"><b>{suppliers.length}+</b><span>{t("stat_bakers")}</span></div>
+            <div className="stat"><b>{points.length}</b><span>{t("stat_points")}</span></div>
+            <div className="stat"><b>{rating}</b><span>{t("stat_rating")}</span></div>
+          </div>
+        </div>
+
+        <div className="hero-visual">
+          <div className="hero-photo">
+            <Photo id={HERO_PHOTO} alt="" w={720} h={900} priority />
+          </div>
+          <div className="rating-pill"><Icon name="star" size={16} /> {rating}</div>
+          {/* The pickup ticket: what the customer gets when the order lands in the locker */}
+          <div className="ticket" aria-hidden>
+            <div className="ticket-head"><span className="ok"><Icon name="check" size={15} /></span>{t("ticket_title")}</div>
+            <div className="ticket-code">684 158</div>
+            <div className="ticket-foot"><span>{l(ticketPoint.name)}</span><span>{t("ticket_cell")} B-12</span></div>
+          </div>
+        </div>
       </div>
+
+      <section id="map" className="map-section">
+        <div className="section-head">
+          <div>
+            <h2>{t("map_section")}</h2>
+            <p>{t("points_count", { n: points.length })} · {t("map_hint")}</p>
+          </div>
+        </div>
+        <MapHero />
+      </section>
 
       <section>
         <div className="section-head"><h2>{t("categories")}</h2></div>
