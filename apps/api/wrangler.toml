@@ -5,8 +5,8 @@ compatibility_date = "2026-11-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "cakeout"
-# Filled in by `wrangler d1 create cakeout` on first deploy (see README).
-database_id = "00000000-0000-0000-0000-000000000000"
+# Created with `wrangler d1 create cakeout` (region EEUR).
+database_id = "0cba3430-5593-4ee0-b1df-f11d63e26830"
 migrations_dir = "migrations"
 
 [vars]
