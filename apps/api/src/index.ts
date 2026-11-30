@@ -30,7 +30,13 @@ async function loadUser(c: Context<{ Bindings: Env; Variables: Vars }>) {
   const token = c.req.header("authorization")?.replace(/^Bearer /, "");
   const id = await readSession(token, c.env.SESSION_SECRET);
   if (!id) return null;
-  return c.env.DB.prepare(`SELECT * FROM users WHERE tg_id = ?`).bind(id).first<UserRow>();
+  const u = await c.env.DB.prepare(`SELECT * FROM users WHERE tg_id = ?`).bind(id).first<UserRow>();
+  // Accounts added to ADMIN_TG_IDS later get admin rights on their next request, no re-login needed.
+  if (u && u.role !== "admin" && isAdminId(c.env, u.tg_id)) {
+    await c.env.DB.prepare(`UPDATE users SET role = 'admin' WHERE tg_id = ?`).bind(u.tg_id).run();
+    u.role = "admin";
+  }
+  return u;
 }
 const requireUser = (...roles: UserRow["role"][]) =>
   async (c: Context<{ Bindings: Env; Variables: Vars }>, next: () => Promise<void>) => {
