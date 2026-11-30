@@ -1,0 +1,276 @@
+// CakeOut API (Cloudflare Worker + D1).
+import { Hono, type Context } from "hono";
+import { cors } from "hono/cors";
+import { readSession, safeEqual, signSession, verifyInitData, verifyLoginWidget, type TgUser } from "./auth";
+import { handleUpdate } from "./bot";
+import { isAdminId, json, newOrderId, newPickupCode, type Env, type UserRow } from "./env";
+import { setSupplierStatus, type SupplierStatus } from "./orders";
+import { esc, sendMessage, tg } from "./telegram";
+
+type Vars = { user: UserRow };
+const app = new Hono<{ Bindings: Env; Variables: Vars }>();
+
+app.use("*", async (c, next) =>
+  cors({
+    origin: (o) => (o === c.env.SITE_ORIGIN || /^http:\/\/localhost(:\d+)?$/.test(o) ? o : c.env.SITE_ORIGIN),
+    allowHeaders: ["content-type", "authorization"],
+    allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  })(c, next),
+);
+
+app.onError((err, c) => {
+  console.error(err);
+  return c.json({ error: "server_error" }, 500);
+});
+
+const bad = (c: Context, error: string, status: 400 | 401 | 403 | 404 | 409 = 400) => c.json({ error }, status);
+
+// ── Auth middleware ──
+async function loadUser(c: Context<{ Bindings: Env; Variables: Vars }>) {
+  const token = c.req.header("authorization")?.replace(/^Bearer /, "");
+  const id = await readSession(token, c.env.SESSION_SECRET);
+  if (!id) return null;
+  return c.env.DB.prepare(`SELECT * FROM users WHERE tg_id = ?`).bind(id).first<UserRow>();
+}
+const requireUser = (...roles: UserRow["role"][]) =>
+  async (c: Context<{ Bindings: Env; Variables: Vars }>, next: () => Promise<void>) => {
+    const u = await loadUser(c);
+    if (!u) return bad(c, "unauthorized", 401);
+    if (roles.length && !roles.includes(u.role)) return bad(c, "forbidden", 403);
+    c.set("user", u);
+    await next();
+  };
+
+async function upsertAndIssue(c: Context<{ Bindings: Env; Variables: Vars }>, u: TgUser) {
+  const admin = isAdminId(c.env, u.id);
+  await c.env.DB.prepare(
+    `INSERT INTO users (tg_id, first_name, last_name, username, photo_url, lang, role) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(tg_id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, username = excluded.username,
+       photo_url = COALESCE(excluded.photo_url, users.photo_url), role = CASE WHEN ? THEN 'admin' ELSE users.role END`,
+  ).bind(u.id, u.first_name, u.last_name ?? null, u.username ?? null, u.photo_url ?? null, u.language_code === "ru" ? "ru" : "uz", admin ? "admin" : "customer", admin ? 1 : 0).run();
+  const user = await c.env.DB.prepare(`SELECT * FROM users WHERE tg_id = ?`).bind(u.id).first<UserRow>();
+  return c.json({ token: await signSession(u.id, c.env.SESSION_SECRET), user });
+}
+
+app.get("/health", (c) => c.json({ ok: true }));
+
+// ── Public catalog ──
+app.get("/catalog", async (c) => {
+  const db = c.env.DB;
+  const [regions, points, suppliers, products] = await Promise.all([
+    db.prepare(`SELECT * FROM regions`).all(),
+    db.prepare(`SELECT * FROM points WHERE active = 1`).all(),
+    db.prepare(`SELECT id, name, regions, cutoff_hour, rating, orders_count FROM suppliers WHERE status = 'approved'`).all(),
+    db.prepare(`SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.active = 1 AND s.status = 'approved'`).all(),
+  ]);
+  const L = (r: Record<string, unknown>, ...keys: string[]) => ({ ...r, ...Object.fromEntries(keys.map((k) => [k, json(r[k] as string, null)])) });
+  c.header("cache-control", "public, max-age=60");
+  return c.json({
+    regions: regions.results.map((r) => L(r, "name")),
+    points: points.results.map((r) => L(r, "name", "address")),
+    suppliers: suppliers.results.map((r) => L(r, "regions")),
+    products: products.results.map((r) => ({ ...L(r, "name", "description", "composition"), preorder: !!r.preorder })),
+  });
+});
+
+// ── Sign-in ──
+app.post("/auth/telegram", async (c) => {
+  const u = await verifyLoginWidget(await c.req.json(), c.env.BOT_TOKEN);
+  return u ? upsertAndIssue(c, u) : bad(c, "invalid_login", 401);
+});
+app.post("/auth/webapp", async (c) => {
+  const { initData } = await c.req.json<{ initData: string }>();
+  const u = await verifyInitData(initData ?? "", c.env.BOT_TOKEN);
+  return u ? upsertAndIssue(c, u) : bad(c, "invalid_login", 401);
+});
+app.get("/me", requireUser(), async (c) => {
+  const u = c.get("user");
+  const supplier = await c.env.DB.prepare(`SELECT * FROM suppliers WHERE owner_tg_id = ?`).bind(u.tg_id).first();
+  return c.json({ user: u, supplier: supplier ? { ...supplier, regions: json(supplier.regions as string, []) } : null });
+});
+
+// ── Customer orders ──
+type NewOrder = { pointId: string; payMethod: "click" | "payme" | "uzum"; phone?: string; items: { productId: string; qty: number }[] };
+
+app.post("/orders", requireUser(), async (c) => {
+  const u = c.get("user");
+  const body = await c.req.json<NewOrder>();
+  if (!["click", "payme", "uzum"].includes(body.payMethod)) return bad(c, "bad_pay_method");
+  const items = (body.items ?? []).filter((i) => Number.isInteger(i.qty) && i.qty > 0 && i.qty <= 50);
+  if (!items.length || items.length > 30) return bad(c, "empty_cart");
+
+  const point = await c.env.DB.prepare(`SELECT id, region_id FROM points WHERE id = ? AND active = 1`).bind(body.pointId).first<{ id: string; region_id: string }>();
+  if (!point) return bad(c, "bad_point");
+
+  // Prices and availability come from the database, never from the client.
+  const ids = items.map((i) => i.productId);
+  const { results: prods } = await c.env.DB.prepare(
+    `SELECT p.id, p.price, p.name, p.supplier_id, p.stock, s.regions FROM products p JOIN suppliers s ON s.id = p.supplier_id
+     WHERE p.active = 1 AND s.status = 'approved' AND p.id IN (${ids.map(() => "?").join(",")})`,
+  ).bind(...ids).all<{ id: string; price: number; name: string; supplier_id: string; stock: number | null; regions: string }>();
+  const byId = new Map(prods.map((p) => [p.id, p]));
+  for (const i of items) {
+    const p = byId.get(i.productId);
+    if (!p) return bad(c, `unknown_product:${i.productId}`);
+    if (!json<string[]>(p.regions, []).includes(point.region_id)) return bad(c, `not_at_point:${i.productId}`);
+    if (p.stock !== null && p.stock < i.qty) return bad(c, `out_of_stock:${i.productId}`, 409);
+  }
+
+  const id = newOrderId();
+  const total = items.reduce((a, i) => a + byId.get(i.productId)!.price * i.qty, 0);
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO orders (id, user_tg_id, point_id, pay_method, total, pickup_code, phone) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, u.tg_id, point.id, body.payMethod, total, newPickupCode(), body.phone ?? null),
+    ...items.map((i) => {
+      const p = byId.get(i.productId)!;
+      return c.env.DB.prepare(`INSERT INTO order_items (order_id, product_id, supplier_id, qty, price, name) VALUES (?, ?, ?, ?, ?, ?)`)
+        .bind(id, p.id, p.supplier_id, i.qty, p.price, p.name);
+    }),
+  ]);
+  return c.json({ id, total, payUrl: `https://t.me/${c.env.BOT_USERNAME}?start=pay_${id}` }, 201);
+});
+
+app.get("/orders", requireUser(), async (c) => {
+  const u = c.get("user");
+  const { results: orders } = await c.env.DB.prepare(`SELECT * FROM orders WHERE user_tg_id = ? ORDER BY created_at DESC LIMIT 50`).bind(u.tg_id).all<Record<string, unknown>>();
+  const { results: items } = await c.env.DB.prepare(
+    `SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.user_tg_id = ?`,
+  ).bind(u.tg_id).all<Record<string, unknown>>();
+  // The pickup code is only revealed once the order is ready.
+  return c.json(orders.map((o) => ({
+    ...o,
+    pickup_code: o.status === "ready" || o.status === "picked_up" ? o.pickup_code : null,
+    items: items.filter((i) => i.order_id === o.id).map((i) => ({ ...i, name: json(i.name as string, null) })),
+  })));
+});
+
+// ── Partners (providers) ──
+app.post("/provider/apply", requireUser(), async (c) => {
+  const u = c.get("user");
+  const b = await c.req.json<{ name: string; phone?: string; about?: string; regions?: string[] }>();
+  if (!b.name?.trim()) return bad(c, "name_required");
+  const exists = await c.env.DB.prepare(`SELECT id FROM suppliers WHERE owner_tg_id = ?`).bind(u.tg_id).first();
+  if (exists) return bad(c, "already_applied", 409);
+  const id = `s-${u.tg_id}`;
+  await c.env.DB.prepare(`INSERT INTO suppliers (id, owner_tg_id, name, phone, about, regions) VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(id, u.tg_id, b.name.trim().slice(0, 80), b.phone ?? null, (b.about ?? "").slice(0, 500), JSON.stringify(b.regions ?? [])).run();
+  for (const admin of (c.env.ADMIN_TG_IDS ?? "").split(",").map((s) => Number(s.trim())).filter(Boolean)) {
+    await sendMessage(c.env, admin, `🧁 Yangi hamkor arizasi / Новая заявка партнёра\n<b>${esc(b.name)}</b>${u.username ? ` (@${esc(u.username)})` : ""}`, [[
+      { text: "Ko'rish / Открыть", url: `${c.env.SITE_ORIGIN}/admin/` },
+    ]]);
+  }
+  return c.json({ id, status: "pending" }, 201);
+});
+
+async function mySupplierId(c: Context<{ Bindings: Env; Variables: Vars }>) {
+  const s = await c.env.DB.prepare(`SELECT id FROM suppliers WHERE owner_tg_id = ? AND status = 'approved'`).bind(c.get("user").tg_id).first<{ id: string }>();
+  return s?.id ?? null;
+}
+
+type ProductInput = { category: string; name: Record<string, string>; description?: Record<string, string>; price: number; weight?: string; preorder?: boolean; photo?: string; composition?: unknown; stock?: number | null; active?: boolean };
+const CATEGORIES = ["cakes", "desserts", "cookies", "national"];
+function validProduct(p: Partial<ProductInput>, partial = false): string | null {
+  if (!partial || p.category !== undefined) if (!CATEGORIES.includes(p.category ?? "")) return "bad_category";
+  if (!partial || p.name !== undefined) if (!p.name?.uz?.trim()) return "name_uz_required";
+  if (!partial || p.price !== undefined) if (!Number.isInteger(p.price) || (p.price ?? 0) <= 0 || (p.price ?? 0) > 50_000_000) return "bad_price";
+  return null;
+}
+
+app.get("/provider/products", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const { results } = await c.env.DB.prepare(`SELECT * FROM products WHERE supplier_id = ? ORDER BY created_at DESC`).bind(sid).all<Record<string, unknown>>();
+  return c.json(results.map((r) => ({ ...r, name: json(r.name as string, null), description: json(r.description as string, null), composition: json(r.composition as string, null), preorder: !!r.preorder, active: !!r.active })));
+});
+
+app.post("/provider/products", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const p = await c.req.json<ProductInput>();
+  const err = validProduct(p);
+  if (err) return bad(c, err);
+  const id = `${sid}-${crypto.randomUUID().slice(0, 8)}`;
+  await c.env.DB.prepare(
+    `INSERT INTO products (id, supplier_id, category, name, description, price, weight, preorder, photo, composition, stock, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(id, sid, p.category, JSON.stringify(p.name), JSON.stringify(p.description ?? {}), p.price, p.weight ?? "", p.preorder ? 1 : 0, p.photo ?? "",
+    p.composition ? JSON.stringify(p.composition) : null, p.stock ?? null, p.active === false ? 0 : 1).run();
+  return c.json({ id }, 201);
+});
+
+app.patch("/provider/products/:id", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const p = await c.req.json<Partial<ProductInput>>();
+  const err = validProduct(p, true);
+  if (err) return bad(c, err);
+  const cols: Record<string, unknown> = {
+    category: p.category, name: p.name && JSON.stringify(p.name), description: p.description && JSON.stringify(p.description),
+    price: p.price, weight: p.weight, preorder: p.preorder === undefined ? undefined : p.preorder ? 1 : 0, photo: p.photo,
+    composition: p.composition === undefined ? undefined : JSON.stringify(p.composition), stock: p.stock, active: p.active === undefined ? undefined : p.active ? 1 : 0,
+  };
+  const set = Object.entries(cols).filter(([, v]) => v !== undefined);
+  if (!set.length) return bad(c, "nothing_to_update");
+  const r = await c.env.DB.prepare(`UPDATE products SET ${set.map(([k]) => `${k} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ? AND supplier_id = ?`)
+    .bind(...set.map(([, v]) => v), c.req.param("id"), sid).run();
+  return r.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+
+app.get("/provider/orders", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const { results } = await c.env.DB.prepare(
+    `SELECT o.id, o.status, o.created_at, o.point_id, i.product_id, i.qty, i.price, i.name, i.supplier_status FROM order_items i
+     JOIN orders o ON o.id = i.order_id WHERE i.supplier_id = ? AND o.status != 'awaiting_payment' ORDER BY o.created_at DESC LIMIT 200`,
+  ).bind(sid).all<Record<string, unknown>>();
+  return c.json(results.map((r) => ({ ...r, name: json(r.name as string, null) })));
+});
+
+app.patch("/provider/orders/:id", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const { status } = await c.req.json<{ status: SupplierStatus }>();
+  if (!["accepted", "ready", "handed_over", "rejected"].includes(status)) return bad(c, "bad_status");
+  return (await setSupplierStatus(c.env, c.req.param("id")!, sid, status)) ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+
+// ── Admin ──
+app.get("/admin/suppliers", requireUser("admin"), async (c) => {
+  const status = c.req.query("status") ?? "pending";
+  const { results } = await c.env.DB.prepare(`SELECT s.*, u.username FROM suppliers s LEFT JOIN users u ON u.tg_id = s.owner_tg_id WHERE s.status = ? ORDER BY s.created_at DESC`).bind(status).all();
+  return c.json(results);
+});
+
+app.post("/admin/suppliers/:id/:action{approve|reject|pause}", requireUser("admin"), async (c) => {
+  const { id, action } = c.req.param();
+  const status = action === "approve" ? "approved" : action === "reject" ? "rejected" : "paused";
+  const s = await c.env.DB.prepare(`SELECT owner_tg_id FROM suppliers WHERE id = ?`).bind(id).first<{ owner_tg_id: number | null }>();
+  if (!s) return bad(c, "not_found", 404);
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE suppliers SET status = ? WHERE id = ?`).bind(status, id),
+    ...(s.owner_tg_id && status === "approved" ? [c.env.DB.prepare(`UPDATE users SET role = 'provider' WHERE tg_id = ? AND role = 'customer'`).bind(s.owner_tg_id)] : []),
+  ]);
+  if (s.owner_tg_id) {
+    const msg = status === "approved"
+      ? `🎉 Arizangiz tasdiqlandi! Endi menyuni qo'shishingiz mumkin.\nЗаявка одобрена! Теперь можно добавить меню.`
+      : `Arizangiz holati: ${status} / Статус заявки: ${status}`;
+    await sendMessage(c.env, s.owner_tg_id, msg, status === "approved" ? [[{ text: "Hamkor kabineti / Кабинет", url: `${c.env.SITE_ORIGIN}/providers/` }]] : undefined);
+  }
+  return c.json({ ok: true, status });
+});
+
+/** One-time setup after deploy: point the bot's webhook at this Worker. */
+app.post("/admin/setup-webhook", requireUser("admin"), async (c) => {
+  const url = new URL("/tg/webhook", c.req.url).toString();
+  const r = await tg(c.env, "setWebhook", { url, secret_token: c.env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query", "pre_checkout_query"] });
+  return c.json({ ok: r !== null || c.env.TG_DRY_RUN === "1", url });
+});
+
+// ── Telegram webhook ──
+app.post("/tg/webhook", async (c) => {
+  const secret = c.req.header("x-telegram-bot-api-secret-token") ?? "";
+  if (!c.env.WEBHOOK_SECRET || !safeEqual(secret, c.env.WEBHOOK_SECRET)) return c.text("forbidden", 403);
+  await handleUpdate(c.env, await c.req.json());
+  return c.json({ ok: true });
+});
+
+export default app;

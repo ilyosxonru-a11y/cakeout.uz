@@ -1,0 +1,120 @@
+// Telegram webhook: /start (+ deep links), Telegram Payments (Click / Payme / Uzum), supplier buttons.
+import type { Env } from "./env";
+import { isAdminId } from "./env";
+import { onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
+import { esc, fmtSum, sendMessage, tg } from "./telegram";
+
+type TgFrom = { id: number; first_name: string; last_name?: string; username?: string; language_code?: string };
+type Update = {
+  message?: { chat: { id: number; type: string }; from?: TgFrom; text?: string; successful_payment?: { invoice_payload: string; total_amount: number; currency: string; telegram_payment_charge_id: string } };
+  callback_query?: { id: string; from: TgFrom; data?: string; message?: { chat: { id: number }; message_id: number } };
+  pre_checkout_query?: { id: string; from: TgFrom; invoice_payload: string; total_amount: number; currency: string };
+};
+
+const L = {
+  welcome: {
+    uz: "🍰 <b>CakeOut</b>ga xush kelibsiz!\n\nTortlar, shirinliklar va pechenyelarga buyurtma bering, Click, Payme yoki Uzum orqali to'lang va yaqiningizdagi avtomatdan kod bilan olib keting.",
+    ru: "🍰 Добро пожаловать в <b>CakeOut</b>!\n\nЗаказывайте торты, сладости и печенье, оплачивайте через Click, Payme или Uzum и забирайте по коду в ближайшем постамате.",
+  },
+  open: { uz: "🍰 Buyurtma berish", ru: "🍰 Сделать заказ" },
+  noOrder: { uz: "Buyurtma topilmadi yoki allaqachon to'langan.", ru: "Заказ не найден или уже оплачен." },
+  noPay: {
+    uz: "💳 {method} orqali to'lov hali ulanmagan. Tez orada ishga tushadi — buyurtmangiz #{id} saqlandi.",
+    ru: "💳 Оплата через {method} ещё не подключена. Скоро заработает — ваш заказ #{id} сохранён.",
+  },
+  invoiceTitle: { uz: "CakeOut buyurtma #{id}", ru: "Заказ CakeOut #{id}" },
+  invoiceDesc: { uz: "{n} ta mahsulot · olish punkti: {point}", ru: "{n} товаров · пункт выдачи: {point}" },
+  checkoutFail: { uz: "Buyurtma o'zgargan yoki muddati o'tgan. Iltimos, saytdan qaytadan buyurtma bering.", ru: "Заказ изменился или устарел. Пожалуйста, оформите заново на сайте." },
+  done: { uz: "Bajarildi ✓", ru: "Готово ✓" },
+  notYours: { uz: "Bu buyurtma sizga tegishli emas.", ru: "Этот заказ не ваш." },
+} as const;
+const lang = (f?: TgFrom) => (f?.language_code === "ru" ? "ru" : "uz");
+const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
+const METHOD_NAME = { click: "Click", payme: "Payme", uzum: "Uzum" } as const;
+
+function paymentToken(env: Env, method: string) {
+  return method === "click" ? env.PAYMENT_TOKEN_CLICK : method === "payme" ? env.PAYMENT_TOKEN_PAYME : method === "uzum" ? env.PAYMENT_TOKEN_UZUM : undefined;
+}
+
+async function upsertUser(env: Env, f: TgFrom) {
+  const role = isAdminId(env, f.id) ? "admin" : null;
+  await env.DB.prepare(
+    `INSERT INTO users (tg_id, first_name, last_name, username, lang, role) VALUES (?, ?, ?, ?, ?, COALESCE(?, 'customer'))
+     ON CONFLICT(tg_id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, username = excluded.username,
+       role = CASE WHEN ? IS NOT NULL THEN 'admin' ELSE users.role END`,
+  ).bind(f.id, f.first_name, f.last_name ?? null, f.username ?? null, lang(f), role, role).run();
+}
+
+export async function handleUpdate(env: Env, u: Update) {
+  // ── Payment pre-check: confirm the order still exists, is unpaid and the amount matches ──
+  if (u.pre_checkout_query) {
+    const q = u.pre_checkout_query;
+    const o = await env.DB.prepare(`SELECT total, status, user_tg_id FROM orders WHERE id = ?`).bind(q.invoice_payload).first<{ total: number; status: string; user_tg_id: number }>();
+    const ok = !!o && o.status === "awaiting_payment" && o.user_tg_id === q.from.id && q.currency === "UZS" && q.total_amount === o.total * 100;
+    await tg(env, "answerPreCheckoutQuery", ok ? { pre_checkout_query_id: q.id, ok: true } : { pre_checkout_query_id: q.id, ok: false, error_message: L.checkoutFail[lang(q.from)] });
+    return;
+  }
+
+  // ── Supplier buttons on new-order messages ──
+  if (u.callback_query?.data) {
+    const cq = u.callback_query;
+    const [act, orderId, supplierId] = cq.data!.split(":");
+    const map: Record<string, SupplierStatus> = { acc: "accepted", rej: "rejected", rdy: "ready" };
+    const owner = await env.DB.prepare(`SELECT owner_tg_id FROM suppliers WHERE id = ?`).bind(supplierId ?? "").first<{ owner_tg_id: number | null }>();
+    if (!map[act] || !owner || owner.owner_tg_id !== cq.from.id) {
+      await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: L.notYours[lang(cq.from)], show_alert: true });
+      return;
+    }
+    await setSupplierStatus(env, orderId, supplierId, map[act]);
+    await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: L.done[lang(cq.from)] });
+    return;
+  }
+
+  const m = u.message;
+  if (!m?.from || m.chat.type !== "private") return;
+  await upsertUser(env, m.from);
+  const lg = lang(m.from);
+
+  // ── Successful payment ──
+  if (m.successful_payment) {
+    await onPaid(env, m.successful_payment.invoice_payload, m.successful_payment.telegram_payment_charge_id);
+    return;
+  }
+
+  // ── /start and deep links (t.me/CakeOutUzBot?start=pay_<orderId>) ──
+  if (m.text?.startsWith("/start")) {
+    const payload = m.text.split(" ")[1] ?? "";
+    const pay = payload.match(/^pay_([A-Z0-9]{8})$/);
+    if (pay) {
+      const o = await env.DB.prepare(
+        `SELECT o.id, o.total, o.pay_method, o.user_tg_id, o.status, p.name AS point_name, (SELECT SUM(qty) FROM order_items WHERE order_id = o.id) AS n
+         FROM orders o JOIN points p ON p.id = o.point_id WHERE o.id = ?`,
+      ).bind(pay[1]).first<{ id: string; total: number; pay_method: string; user_tg_id: number; status: string; point_name: string; n: number }>();
+      if (!o || o.status !== "awaiting_payment" || o.user_tg_id !== m.from.id) {
+        await sendMessage(env, m.chat.id, L.noOrder[lg]);
+        return;
+      }
+      const token = paymentToken(env, o.pay_method);
+      if (!token) {
+        await sendMessage(env, m.chat.id, fill(L.noPay[lg], { method: METHOD_NAME[o.pay_method as keyof typeof METHOD_NAME], id: o.id }));
+        return;
+      }
+      const point = (JSON.parse(o.point_name) as Record<string, string>)[lg] ?? "";
+      await tg(env, "sendInvoice", {
+        chat_id: m.chat.id,
+        title: fill(L.invoiceTitle[lg], { id: o.id }),
+        description: fill(L.invoiceDesc[lg], { n: o.n, point }),
+        payload: o.id,
+        provider_token: token,
+        currency: "UZS",
+        prices: [{ label: `#${o.id}`, amount: o.total * 100 }], // UZS has 2 decimal places in Telegram (tiyin)
+      });
+      return;
+    }
+    await sendMessage(env, m.chat.id, L.welcome[lg], [[{ text: L.open[lg], web_app: { url: env.SITE_ORIGIN } }]]);
+    return;
+  }
+}
+
+/** Short summary line used by admin notifications. */
+export const orderLine = (id: string, total: number) => `#${esc(id)} · ${fmtSum(total)}`;

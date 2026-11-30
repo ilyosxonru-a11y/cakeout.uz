@@ -7,3 +7,5 @@ __pycache__/
 out/
 next-env.d.ts
 *.tsbuildinfo
+.dev.vars
+.wrangler/

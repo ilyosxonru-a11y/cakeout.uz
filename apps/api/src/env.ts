@@ -1,0 +1,37 @@
+export type Env = {
+  DB: D1Database;
+  SITE_ORIGIN: string;
+  BOT_USERNAME: string;
+  BOT_TOKEN: string;
+  WEBHOOK_SECRET: string;
+  SESSION_SECRET: string;
+  ADMIN_TG_IDS?: string;
+  PAYMENT_TOKEN_CLICK?: string;
+  PAYMENT_TOKEN_PAYME?: string;
+  PAYMENT_TOKEN_UZUM?: string;
+  /** "1" in local dev: log Telegram API calls instead of sending them. */
+  TG_DRY_RUN?: string;
+};
+
+export type Role = "customer" | "provider" | "admin";
+export type UserRow = { tg_id: number; first_name: string; last_name: string | null; username: string | null; photo_url: string | null; phone: string | null; lang: string; role: Role };
+
+export const isAdminId = (env: Env, id: number) =>
+  (env.ADMIN_TG_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean).includes(String(id));
+
+/** Short, unambiguous order id (no 0/O/1/I), safe for Telegram deep links. */
+export function newOrderId() {
+  const abc = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const b = crypto.getRandomValues(new Uint8Array(8));
+  return [...b].map((x) => abc[x % abc.length]).join("");
+}
+export const newPickupCode = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+
+export const json = <T = unknown>(s: string | null | undefined, fallback: T): T => {
+  if (!s) return fallback;
+  try {
+    return JSON.parse(s) as T;
+  } catch {
+    return fallback;
+  }
+};

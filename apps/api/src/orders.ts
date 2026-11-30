@@ -1,0 +1,92 @@
+// Order lifecycle shared by the website API and the bot.
+import type { Env } from "./env";
+import { json } from "./env";
+import { esc, fmtSum, sendMessage } from "./telegram";
+
+type L10n = { uz: string; ru: string; en: string };
+export type SupplierStatus = "accepted" | "ready" | "handed_over" | "rejected";
+
+const T = {
+  paid: { uz: "✅ To'lov qabul qilindi! Buyurtma #{id} tayyorlanmoqda. Tayyor bo'lganda olish kodini yuboramiz.", ru: "✅ Оплата получена! Заказ #{id} готовится. Когда он будет готов, пришлём код получения." },
+  ready: { uz: "🎉 Buyurtma #{id} tayyor!\n\n📍 {point}\n🔑 Olish kodi: <b>{code}</b>{cell}\n\nKodni avtomat ekraniga kiriting.", ru: "🎉 Заказ #{id} готов!\n\n📍 {point}\n🔑 Код получения: <b>{code}</b>{cell}\n\nВведите код на экране постамата." },
+  rejected: { uz: "⚠️ Buyurtma #{id}dagi ba'zi mahsulotlarni qandolatchi tayyorlay olmaydi. Pul qaytariladi — operator siz bilan bog'lanadi.", ru: "⚠️ Кондитер не может приготовить часть заказа #{id}. Деньги вернём — с вами свяжется оператор." },
+  newOrder: { uz: "🆕 Yangi buyurtma #{id}\n📍 {point}\n\n{lines}\n\nJami: <b>{total}</b>", ru: "🆕 Новый заказ #{id}\n📍 {point}\n\n{lines}\n\nИтого: <b>{total}</b>" },
+  accept: { uz: "✅ Qabul qilish", ru: "✅ Принять" },
+  reject: { uz: "✖️ Rad etish", ru: "✖️ Отклонить" },
+  readyBtn: { uz: "📦 Tayyor", ru: "📦 Готово" },
+} as const;
+
+const pick = (lang: string) => (lang === "ru" ? "ru" : "uz");
+const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? "");
+
+async function orderContext(env: Env, orderId: string) {
+  return env.DB.prepare(
+    `SELECT o.*, u.lang, p.name AS point_name FROM orders o JOIN users u ON u.tg_id = o.user_tg_id JOIN points p ON p.id = o.point_id WHERE o.id = ?`,
+  ).bind(orderId).first<{ id: string; user_tg_id: number; status: string; total: number; pickup_code: string; cell: string | null; lang: string; point_name: string }>();
+}
+
+/** After a successful payment: mark paid, tell the customer, send each supplier its part with action buttons. */
+export async function onPaid(env: Env, orderId: string, chargeId: string) {
+  await env.DB.prepare(`UPDATE orders SET status = 'paid', tg_charge_id = ?, paid_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'awaiting_payment'`)
+    .bind(chargeId, orderId).run();
+  const o = await orderContext(env, orderId);
+  if (!o) return;
+  const lang = pick(o.lang);
+  await sendMessage(env, o.user_tg_id, fill(T.paid[lang], { id: o.id }));
+
+  const { results } = await env.DB.prepare(
+    `SELECT i.supplier_id, i.qty, i.price, i.name, s.owner_tg_id, ou.lang AS owner_lang FROM order_items i
+     JOIN suppliers s ON s.id = i.supplier_id LEFT JOIN users ou ON ou.tg_id = s.owner_tg_id WHERE i.order_id = ?`,
+  ).bind(orderId).all<{ supplier_id: string; qty: number; price: number; name: string; owner_tg_id: number | null; owner_lang: string | null }>();
+
+  const bySupplier = new Map<string, typeof results>();
+  for (const r of results) bySupplier.set(r.supplier_id, [...(bySupplier.get(r.supplier_id) ?? []), r]);
+  for (const [sid, lines] of bySupplier) {
+    const owner = lines[0].owner_tg_id;
+    if (!owner) continue; // demo suppliers without a Telegram owner
+    const sl = pick(lines[0].owner_lang ?? "uz");
+    const text = fill(T.newOrder[sl], {
+      id: o.id,
+      point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[sl]),
+      lines: lines.map((l) => `• ${esc(json<L10n>(l.name, { uz: "", ru: "", en: "" })[sl])} × ${l.qty}`).join("\n"),
+      total: fmtSum(lines.reduce((a, l) => a + l.price * l.qty, 0)),
+    });
+    await sendMessage(env, owner, text, [[
+      { text: T.accept[sl], callback_data: `acc:${o.id}:${sid}` },
+      { text: T.reject[sl], callback_data: `rej:${o.id}:${sid}` },
+    ], [{ text: T.readyBtn[sl], callback_data: `rdy:${o.id}:${sid}` }]]);
+  }
+}
+
+/**
+ * A supplier updates its part of an order. When every remaining part is ready, the order becomes
+ * ready and the customer gets the pickup code. Returns false if the order isn't in a workable state.
+ */
+export async function setSupplierStatus(env: Env, orderId: string, supplierId: string, status: SupplierStatus): Promise<boolean> {
+  const o = await orderContext(env, orderId);
+  if (!o || !["paid", "preparing", "ready"].includes(o.status)) return false;
+  const r = await env.DB.prepare(`UPDATE order_items SET supplier_status = ? WHERE order_id = ? AND supplier_id = ?`).bind(status, orderId, supplierId).run();
+  if (!r.meta.changes) return false;
+
+  const lang = pick(o.lang);
+  if (status === "rejected") {
+    await sendMessage(env, o.user_tg_id, fill(T.rejected[lang], { id: o.id }));
+    return true;
+  }
+  const { results } = await env.DB.prepare(`SELECT supplier_status FROM order_items WHERE order_id = ?`).bind(orderId).all<{ supplier_status: string }>();
+  const live = results.filter((x) => x.supplier_status !== "rejected");
+  const allReady = live.length > 0 && live.every((x) => x.supplier_status === "ready" || x.supplier_status === "handed_over");
+  const next = allReady ? "ready" : "preparing";
+  if (next !== o.status) {
+    await env.DB.prepare(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?`).bind(next, orderId).run();
+    if (next === "ready") {
+      await sendMessage(env, o.user_tg_id, fill(T.ready[lang], {
+        id: o.id,
+        point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[lang]),
+        code: o.pickup_code,
+        cell: o.cell ? `\n🗄 ${o.cell}` : "",
+      }));
+    }
+  }
+  return true;
+}
