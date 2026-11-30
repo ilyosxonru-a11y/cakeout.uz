@@ -2,9 +2,9 @@
 cakeout.uz, www.cakeout.uz {
 	root * /srv/web
 	encode gzip
+	try_files {path} {path}/ {path}.html
 	file_server
 
 	# Later: the Telegram bot webhook and backend API go here, e.g.
 	# reverse_proxy /api/* bot:8000
-	# The mini app can live at /app (apps/miniapp) once it exists.
 }
