@@ -340,7 +340,7 @@ export function IncomingOrders() {
               <span className={`status ss-${st}`}>{t(`ss_${st}` as Key)}</span>
             </div>
             <div className="meta"><Icon name="pin" size={14} />{point ? l(point.name) : ls[0].point_id}</div>
-            <ul className="order-items">{ls.map((x) => <li key={x.product_id + x.variant}>{l(x.name)} · {t(`v_${x.variant ?? "whole"}` as Key)} · {x.variant === "kg" ? fmtWeight(x.qty * 100, lang) : `× ${x.qty}`}</li>)}</ul>
+            <ul className="order-items">{ls.map((x) => <li key={x.product_id + x.variant}>{l(x.name)} · {t(`v_${x.variant ?? "whole"}` as Key)} · {x.variant === "kg" ? fmtWeight(x.qty * 100, lang) : `× ${x.qty}`}{x.refunded_qty ? <span className="meta"> · {t("rf_line_refunded", { n: x.variant === "kg" ? fmtWeight(x.refunded_qty * 100, lang) : x.refunded_qty })}</span> : null}</li>)}</ul>
             <div className="order-foot">
               <b>{formatPrice(ls.reduce((a, x) => a + x.price * x.qty, 0), lang)}</b>
               <div style={{ display: "flex", gap: 8 }}>

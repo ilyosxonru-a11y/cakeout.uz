@@ -769,3 +769,27 @@ a.add.off { opacity: .4; pointer-events: none; }
 .fs-date { width: 168px; font-size: .82rem; }
 .fs-row { flex-wrap: wrap; }
 .fs-date-l { display: grid; gap: 2px; }
+
+/* ── Admin refunds ── */
+.rf-search { display: flex; gap: 8px; margin: 10px 0 12px; max-width: 460px; }
+.rf-search input { flex: 1; text-transform: uppercase; }
+.rf-h { margin: 22px 0 8px; font-size: 1.05rem; }
+.rf-card { margin-bottom: 12px; }
+.rf-lines, .rf-table { width: 100%; border-collapse: collapse; font-size: .88rem; margin: 8px 0; }
+.rf-lines th, .rf-table th { text-align: left; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; padding: 6px; border-bottom: 1px solid var(--line); }
+.rf-lines td, .rf-table td { padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.rf-lines td .meta { display: block; }
+.rf-lines tr.rejected td { background: #fff7f9; }
+.rf-lines .qty { display: inline-flex; }
+.rf-lines .qty span { min-width: 48px; }
+.rf-sum { display: flex; gap: 18px; flex-wrap: wrap; font-size: .9rem; }
+.rf-history { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: .86rem; display: grid; gap: 3px; }
+.rf-form { display: grid; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.rf-money { display: flex; gap: 6px; align-items: center; font-size: .84rem; color: var(--ink-2); }
+.rf-actions, .rf-confirm { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.rf-confirm b { margin-right: 4px; }
+.check.dim { opacity: .5; }
+.refund-note { font-size: .86rem; color: var(--pist); font-weight: 600; }
+.order-items li.refunded { text-decoration: line-through; color: var(--muted); }
+.status.st-refunded { background: var(--sand); color: var(--ink-2); }
+.rf-form > label:not(.check) { display: grid; gap: 4px; max-width: 520px; }

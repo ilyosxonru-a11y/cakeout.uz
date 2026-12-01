@@ -77,7 +77,7 @@ export async function ownerSummary(env: Env, tgId: number, defaultOwnerBp: numbe
       .all<{ point_id: string; month: string; status: string; amount: number }>(),
     // Sales through the owner's refrigerators per month (for context and % contracts)
     env.DB.prepare(
-      `SELECT o.point_id, strftime('%Y-%m', o.paid_at, '+5 hours') AS month, COUNT(*) AS orders, SUM(o.total) AS total
+      `SELECT o.point_id, strftime('%Y-%m', o.paid_at, '+5 hours') AS month, COUNT(*) AS orders, SUM(o.total - o.refunded_amount) AS total
        FROM orders o WHERE o.paid_at IS NOT NULL AND o.status NOT IN ('cancelled', 'refunded') AND o.point_id IN (${q}) GROUP BY 1, 2`,
     ).bind(...ids).all<{ point_id: string; month: string; orders: number; total: number }>(),
     // How full the refrigerators are booked from today on

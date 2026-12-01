@@ -45,10 +45,10 @@ export type ApiProduct = {
 };
 export type ApiOrder = {
   id: string; status: string; total: number; pay_method: string; point_id: string; pickup_code: string | null; cell: string | null; created_at: string;
-  qr: string | null; demo_paid?: number; picked_up_at?: string | null;
-  items: { product_id: string; variant: Variant; qty: number; price: number; unit_weight_g: number | null; name: L10n }[];
+  qr: string | null; demo_paid?: number; picked_up_at?: string | null; refunded_amount?: number;
+  items: { product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n }[];
 };
-export type ApiProviderLine = { id: string; status: string; created_at: string; point_id: string; product_id: string; variant: Variant; qty: number; price: number; unit_weight_g: number | null; name: L10n; supplier_status: string };
+export type ApiProviderLine = { id: string; status: string; created_at: string; point_id: string; product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n; supplier_status: string };
 
 type Catalog = {
   regions: { id: string; name: L10n }[];

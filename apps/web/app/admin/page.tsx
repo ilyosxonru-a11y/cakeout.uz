@@ -11,6 +11,7 @@ import { SignIn } from "@/components/Telegram";
 import { Icon } from "@/components/Icon";
 import { PayoutForm, PayoutSummary, type MaskedPayout } from "@/components/PayoutForm";
 import { MonthlyTable } from "@/components/MonthlyTable";
+import { AdminRefunds } from "@/components/AdminRefunds";
 import type { Key } from "@/lib/i18n";
 
 type Pending = { id: string; name: string; phone: string | null; about: string | null; regions: string; username: string | null };
@@ -48,6 +49,7 @@ export default function AdminPage() {
         <>
           <button className="btn tg" onClick={webhook}><Icon name="send" size={18} /> {t("adm_webhook")}</button>
           <Review />
+          <AdminRefunds />
           <Applications />
           <Fees />
           <Report />

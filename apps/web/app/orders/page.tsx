@@ -57,11 +57,13 @@ export default function OrdersPage() {
                 <div className="meta"><Icon name="pin" size={14} />{point ? l(point.name) : o.point_id} · {fmtStamp(o.created_at, lang)}</div>
                 <ul className="order-items">
                   {o.items.map((i) => (
-                    <li key={i.product_id + i.variant}>
+                    <li key={i.product_id + i.variant} className={i.refunded_qty && i.refunded_qty >= i.qty ? "refunded" : ""}>
                       {l(i.name)} · {t(`v_${i.variant ?? "whole"}` as Key)} · {i.variant === "kg" ? fmtWeight(i.qty * 100, lang) : `${fmtWeight(i.unit_weight_g, lang)} × ${i.qty}`}
+                      {!!i.refunded_qty && <span className="meta"> · {t("rf_line_refunded", { n: i.variant === "kg" ? fmtWeight(i.refunded_qty * 100, lang) : i.refunded_qty })}</span>}
                     </li>
                   ))}
                 </ul>
+                {(o.refunded_amount ?? 0) > 0 && <div className="refund-note">↩️ {t("rf_customer", { a: formatPrice(o.refunded_amount!, lang) })}</div>}
                 <div className="order-foot">
                   <b>{formatPrice(o.total, lang)}</b>
                   {o.status === "awaiting_payment" && (o.pay_method && DEMO_PAY ? (

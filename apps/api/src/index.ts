@@ -9,6 +9,7 @@ import { cleanPayout, maskPayout, validFees } from "./money";
 import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
 import { claimOwner, ensureRent, ownerSummary, platformMonthly, supplierMonthly } from "./owners";
 import { decideReview, MAX_PHOTO_BYTES, notifyReview, REVIEWED_FIELDS, saleCols, validateSale, validateSubmission, type Submission } from "./review";
+import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
 import { cancelOrder, needsStock, openableStatuses, parseQr, putBackStock, qrPayload, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
 import { esc, sendMessage, tg } from "./telegram";
@@ -270,6 +271,22 @@ app.put("/provider/stock", requireUser("provider", "admin"), async (c) => {
   return c.json({ ok: true, bestBefore });
 });
 
+// ── Admin: refunds ──
+app.get("/admin/refunds", requireUser("admin"), async (c) => {
+  const { results: recent } = await c.env.DB.prepare(
+    `SELECT r.id, r.order_id, r.amount, r.reason, r.method, r.restocked, r.created_at, u.first_name AS admin FROM refunds r LEFT JOIN users u ON u.tg_id = r.created_by ORDER BY r.id DESC LIMIT 50`,
+  ).all();
+  return c.json({ queue: await refundQueue(c.env), recent });
+});
+app.get("/admin/orders/:id", requireUser("admin"), async (c) => {
+  const o = await orderDetail(c.env, c.req.param("id")!.trim().toUpperCase());
+  return o ? c.json(o) : bad(c, "not_found", 404);
+});
+app.post("/admin/orders/:id/refund", requireUser("admin"), async (c) => {
+  const r = await refundOrder(c.env, c.req.param("id")!, await c.req.json<RefundRequest>(), c.get("user").tg_id);
+  return "error" in r ? bad(c, r.error, r.error === "not_found" ? 404 : 400) : c.json(r);
+});
+
 // Admin: run the freshness check now (it also runs every hour).
 app.post("/admin/freshness/check", requireUser("admin"), async (c) => c.json(await checkFreshness(c.env)));
 
@@ -298,11 +315,12 @@ app.post("/locker/scan", async (c) => {
   if (!o) return c.json({ open: false, reason: "unknown_order" });
   if (o.point_id !== pointId) return c.json({ open: false, reason: "wrong_refrigerator", pointId: o.point_id });
   if (o.status === "picked_up") return c.json({ open: false, reason: "already_collected" });
+  if (o.status === "refunded") return c.json({ open: false, reason: "refunded" });
   if (!openableStatuses(c.env).includes(o.status)) return c.json({ open: false, reason: o.status === "awaiting_payment" ? "not_paid" : "not_ready" });
   const r = await c.env.DB.prepare(`UPDATE orders SET status = 'picked_up', picked_up_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status != 'picked_up'`).bind(o.id).run();
   if (!r.meta.changes) return c.json({ open: false, reason: "already_collected" });
   await c.env.DB.prepare(`UPDATE order_items SET supplier_status = 'handed_over' WHERE order_id = ? AND supplier_status != 'rejected'`).bind(o.id).run();
-  const { results: items } = await c.env.DB.prepare(`SELECT product_id, variant, qty, name, unit_weight_g FROM order_items WHERE order_id = ?`).bind(o.id).all<Record<string, unknown>>();
+  const { results: items } = await c.env.DB.prepare(`SELECT product_id, variant, qty - refunded_qty AS qty, name, unit_weight_g FROM order_items WHERE order_id = ? AND qty > refunded_qty`).bind(o.id).all<Record<string, unknown>>();
   await sendMessage(c.env, o.user_tg_id, `🔓 Eshik ochildi — buyurtma #${o.id}. Yoqimli ishtaha! 🍰\nДверь открыта — заказ #${o.id}. Приятного аппетита!`);
   return c.json({ open: true, orderId: o.id, cell: o.cell, items: items.map((i) => ({ ...i, name: json(i.name as string, null) })) });
 });
@@ -551,7 +569,7 @@ app.get("/provider/orders", requireUser("provider", "admin"), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(
-    `SELECT o.id, o.status, o.created_at, o.point_id, i.product_id, i.variant, i.qty, i.price, i.unit_weight_g, i.name, i.supplier_status FROM order_items i
+    `SELECT o.id, o.status, o.created_at, o.point_id, i.product_id, i.variant, i.qty, i.refunded_qty, i.price, i.unit_weight_g, i.name, i.supplier_status FROM order_items i
      JOIN orders o ON o.id = i.order_id WHERE i.supplier_id = ? AND o.status != 'awaiting_payment' ORDER BY o.created_at DESC LIMIT 200`,
   ).bind(sid).all<Record<string, unknown>>();
   return c.json(results.map((r) => ({ ...r, name: json(r.name as string, null) })));
