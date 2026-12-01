@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useStore } from "@/lib/store";
 import { Photo } from "@/components/ProductCard";
 import { Icon, type IconName } from "@/components/Icon";
@@ -27,6 +28,7 @@ export default function Providers() {
           <div className="actions">
             <SignIn big label={t("prov_login")} />
             <TgLink target="group" className="btn ghost">{t("prov_apply")} <Icon name="arrow" size={18} /></TgLink>
+            {apiEnabled && <Link href="/partner/" className="btn ghost">{t("pa_title")} <Icon name="arrow" size={18} /></Link>}
           </div>
           {user && !apiEnabled && (
             <div className="signed-note"><Icon name="check" size={18} />{t("prov_signed", { name: user.first_name })}</div>

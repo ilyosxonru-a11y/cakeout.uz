@@ -26,6 +26,15 @@ const L = {
   invoiceDesc: { uz: "{n} ta mahsulot · olish punkti: {point}", ru: "{n} товаров · пункт выдачи: {point}" },
   checkoutFail: { uz: "Buyurtma o'zgargan yoki muddati o'tgan. Iltimos, saytdan qaytadan buyurtma bering.", ru: "Заказ изменился или устарел. Пожалуйста, оформите заново на сайте." },
   done: { uz: "Bajarildi ✓", ru: "Готово ✓" },
+  partner: {
+    uz: "🧁 <b>CakeOut hamkor ilovasi</b>\n\nBuyurtmalar, menyu, muzlatkichda joy band qilish, daromad va yordam — hammasi bir joyda.",
+    ru: "🧁 <b>Приложение партнёра CakeOut</b>\n\nЗаказы, меню, бронь места в холодильнике, доход и помощь — всё в одном месте.",
+  },
+  partnerBtn: { uz: "🧁 Hamkor ilovasi", ru: "🧁 Приложение партнёра" },
+  help: {
+    uz: "ℹ️ <b>Yordam</b>\n\n• Buyurtma berish — «🍰 Buyurtma berish» tugmasi\n• Hamkorlar uchun — /partner\n• Savollar — guruhimizga yozing yoki shu yerga xabar qoldiring.",
+    ru: "ℹ️ <b>Помощь</b>\n\n• Заказать — кнопка «🍰 Сделать заказ»\n• Для партнёров — /partner\n• Вопросы — пишите в нашу группу или оставьте сообщение здесь.",
+  },
   notYours: { uz: "Bu buyurtma sizga tegishli emas.", ru: "Этот заказ не ваш." },
 } as const;
 const lang = (f?: TgFrom) => (f?.language_code === "ru" ? "ru" : "uz");
@@ -112,6 +121,16 @@ export async function handleUpdate(env: Env, u: Update) {
       return;
     }
     await sendMessage(env, m.chat.id, L.welcome[lg], [[{ text: L.open[lg], web_app: { url: env.SITE_ORIGIN } }]]);
+    return;
+  }
+
+  // Partner Mini App: anyone can open it (it shows the application form to non-partners).
+  if (m.text === "/partner") {
+    await sendMessage(env, m.chat.id, L.partner[lg], [[{ text: L.partnerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/partner/` } }]]);
+    return;
+  }
+  if (m.text === "/help") {
+    await sendMessage(env, m.chat.id, L.help[lg], [[{ text: L.open[lg], web_app: { url: env.SITE_ORIGIN } }], [{ text: L.partnerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/partner/` } }]]);
     return;
   }
 }

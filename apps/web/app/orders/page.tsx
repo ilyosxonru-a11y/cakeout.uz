@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatPrice, pointById } from "@/lib/data";
+import { fmtStamp } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { api, apiEnabled, type ApiOrder } from "@/lib/api";
 import { openTelegram, TG } from "@/lib/telegram";
@@ -49,7 +50,7 @@ export default function OrdersPage() {
                   <b>#{o.id}</b>
                   <span className={`status st-${o.status}`}>{t(`st_${o.status}` as Key)}</span>
                 </div>
-                <div className="meta"><Icon name="pin" size={14} />{point ? l(point.name) : o.point_id} · {new Date(o.created_at + "Z").toLocaleString(lang === "en" ? "en-GB" : "ru-RU", { dateStyle: "short", timeStyle: "short" })}</div>
+                <div className="meta"><Icon name="pin" size={14} />{point ? l(point.name) : o.point_id} · {fmtStamp(o.created_at, lang)}</div>
                 <ul className="order-items">
                   {o.items.map((i) => <li key={i.product_id}>{l(i.name)} × {i.qty}</li>)}
                 </ul>

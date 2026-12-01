@@ -125,6 +125,9 @@ export function readiness(product: Product, now = new Date()): Readiness {
   return now.getHours() < cutoff ? { key: "tomorrow", time: "10:00" } : { key: "dayAfter", time: "10:00" };
 }
 
+/** Locale for dates in the chosen language (weekday and month names). */
+export const dateLocale = (lang: Lang) => ({ uz: "uz-Latn", cy: "uz-Cyrl", ru: "ru-RU", en: "en-GB" })[lang];
+
 const CURRENCY: Record<Lang, string> = { uz: "so'm", cy: "сўм", ru: "сум", en: "UZS" };
 export const formatPrice = (n: number, lang: Lang = "uz") =>
   n.toLocaleString("ru-RU").replace(/\s/g, " ") + " " + CURRENCY[lang];

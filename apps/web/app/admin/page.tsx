@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatPrice, regions, type L10n } from "@/lib/data";
+import { formatPrice, pointById, regions, type L10n } from "@/lib/data";
+import { fmtDay } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { api, apiEnabled, ApiError } from "@/lib/api";
 import { SignIn } from "@/components/Telegram";
@@ -11,7 +12,8 @@ import type { Key } from "@/lib/i18n";
 
 type Pending = { id: string; name: string; phone: string | null; about: string | null; regions: string; username: string | null };
 type Balance = { party_type: "platform" | "point_owner" | "supplier"; party_id: string; pending: number; paid_out: number; orders: number; name: string | null; point_name: L10n | null; payout: MaskedPayout };
-type AdminPoint = { id: string; name: L10n; kind: string; owner_name: string | null; owner_payout: MaskedPayout };
+type AdminPoint = { id: string; name: L10n; kind: string; cells: number; owner_name: string | null; owner_payout: MaskedPayout };
+type AdminBooking = { id: number; point_id: string; day: string; cells: number; note: string; supplier: string };
 
 /** Admin: partner applications, fees, money owed to each party, refrigerator owners, bot webhook. */
 export default function AdminPage() {
@@ -39,6 +41,7 @@ export default function AdminPage() {
           <Fees />
           <Balances />
           <Owners />
+          <AdminBookings />
         </>
       )}
     </div>
@@ -172,6 +175,14 @@ function Owners() {
                   <b>{l(p.name)}</b>
                   {p.owner_name ? <span className="payout-summary">{p.owner_name} · <PayoutSummary p={p.owner_payout} /></span> : <span className="meta">{t("adm_owner_none")}</span>}
                 </div>
+                <label className="cap" title={t("bk_cells")}>
+                  <Icon name="locker" size={15} />
+                  <input inputMode="numeric" defaultValue={p.cells} aria-label={t("bk_cells")}
+                    onBlur={async (e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isInteger(v) && v !== p.cells) { await api(`/admin/points/${p.id}/capacity`, { method: "PUT", body: { cells: v } }); load(); }
+                    }} />
+                </label>
                 <button className="btn ghost small" onClick={() => { setEditing(editing === p.id ? null : p.id); setName(p.owner_name ?? ""); }}>{p.owner_name ? t("po_change") : t("adm_owner_add")}</button>
               </div>
               {editing === p.id && (
@@ -195,6 +206,29 @@ function Owners() {
             </div>
           ))}
         </div>
+      )}
+    </section>
+  );
+}
+
+function AdminBookings() {
+  const { t, l, lang } = useStore();
+  const [rows, setRows] = useState<AdminBooking[] | null>(null);
+  useEffect(() => { api<AdminBooking[]>("/admin/bookings").then(setRows).catch(() => setRows([])); }, []);
+  const fmt = (d: string) => fmtDay(d, lang);
+  return (
+    <section style={{ marginTop: 40 }}>
+      <div className="section-head"><h2>{t("bk_title")}</h2></div>
+      {rows === null ? <p className="muted">{t("loading")}</p> : rows.length === 0 ? <p className="muted">{t("bk_none")}</p> : (
+        <table className="bal-table">
+          <thead><tr><th>{t("bk_day")}</th><th>{t("pickup_point")}</th><th>{t("adm_party_supplier")}</th><th className="num">{t("bk_cells")}</th></tr></thead>
+          <tbody>
+            {rows.map((b) => {
+              const pt = pointById(b.point_id);
+              return <tr key={b.id}><td>{fmt(b.day)}</td><td>{pt ? l(pt.name) : b.point_id}</td><td>{b.supplier}{b.note ? <span className="meta"> · {b.note}</span> : null}</td><td className="num"><b>{b.cells}</b></td></tr>;
+            })}
+          </tbody>
+        </table>
       )}
     </section>
   );

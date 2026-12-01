@@ -49,7 +49,7 @@ export function PartnerDashboard() {
   );
 }
 
-function ApplyForm({ onDone }: { onDone: () => void }) {
+export function ApplyForm({ onDone }: { onDone: () => void }) {
   const { t, l } = useStore();
   const [f, setF] = useState({ name: "", phone: "+998 ", about: "", regions: [] as string[] });
   const [err, setErr] = useState<string | null>(null);
@@ -92,7 +92,7 @@ function ApplyForm({ onDone }: { onDone: () => void }) {
 type Draft = { id?: string; category: string; name: { uz: string; ru: string; en: string }; description: { uz: string; ru: string; en: string }; price: string; weight: string; preorder: boolean; photo: string; stock: string; active: boolean };
 const emptyDraft = (): Draft => ({ category: "cakes", name: { uz: "", ru: "", en: "" }, description: { uz: "", ru: "", en: "" }, price: "", weight: "", preorder: false, photo: "", stock: "", active: true });
 
-function MenuEditor() {
+export function MenuEditor() {
   const { t, l, lang } = useStore();
   const [items, setItems] = useState<ApiProduct[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -185,7 +185,7 @@ const NEXT: Record<string, { status: string; label: Key; ghost?: boolean }[]> = 
   ready: [{ status: "handed_over", label: "act_handed" }],
 };
 
-function IncomingOrders() {
+export function IncomingOrders() {
   const { t, l, lang } = useStore();
   const [lines, setLines] = useState<ApiProviderLine[] | null>(null);
   const load = () => api<ApiProviderLine[]>("/provider/orders").then(setLines).catch(() => setLines([]));
@@ -233,7 +233,7 @@ function IncomingOrders() {
   );
 }
 
-const savePayout = (after: () => void) => async (method: PayoutMethod, details: Record<string, string>) => {
+export const savePayout = (after: () => void) => async (method: PayoutMethod, details: Record<string, string>) => {
   try {
     await api("/provider/payout", { method: "PUT", body: { method, details } });
     after();
@@ -245,7 +245,7 @@ const savePayout = (after: () => void) => async (method: PayoutMethod, details: 
 
 type Earnings = { fees: { platformBp: number; pointOwnerBp: number }; pending?: { amount: number; orders: number }; paid_out?: { amount: number; orders: number } };
 
-function PayoutTab({ supplier, onChange }: { supplier: ApiSupplier; onChange: () => void }) {
+export function PayoutTab({ supplier, onChange }: { supplier: ApiSupplier; onChange: () => void }) {
   const { t, lang } = useStore();
   const [editing, setEditing] = useState(false);
   const [e, setE] = useState<Earnings | null>(null);

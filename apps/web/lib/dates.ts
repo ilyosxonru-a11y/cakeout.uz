@@ -1,0 +1,31 @@
+// Date labels in the site's languages. Browsers often lack Uzbek locale data, so uz/cy use our own names.
+import type { Lang } from "./data";
+import { toCyrillic } from "./translit";
+
+const UZ_WD = ["Yak", "Dush", "Sesh", "Chor", "Pay", "Jum", "Shan"];
+const UZ_MON = ["yan", "fev", "mar", "apr", "may", "iyn", "iyl", "avg", "sen", "okt", "noy", "dek"];
+
+type Part = "weekday" | "day" | "month";
+
+/** Format a YYYY-MM-DD day, e.g. fmtDay("2026-12-04", "uz", ["weekday", "day", "month"]) → "Pay, 4 dek". */
+export function fmtDay(iso: string, lang: Lang, parts: Part[] = ["weekday", "day", "month"]): string {
+  const d = new Date(iso + "T00:00:00");
+  if (lang === "uz" || lang === "cy") {
+    const bits: Record<Part, string> = { weekday: UZ_WD[d.getDay()], day: String(d.getDate()), month: UZ_MON[d.getMonth()] };
+    const out = parts.length === 3 ? `${bits.weekday}, ${bits.day} ${bits.month}` : parts.map((p) => bits[p]).join(" ");
+    return lang === "cy" ? toCyrillic(out) : out;
+  }
+  const opts: Intl.DateTimeFormatOptions = {};
+  if (parts.includes("weekday")) opts.weekday = "short";
+  if (parts.includes("day")) opts.day = "numeric";
+  if (parts.includes("month")) opts.month = "short";
+  return d.toLocaleDateString(lang === "en" ? "en-GB" : "ru-RU", opts);
+}
+
+/** Date + time for timestamps like "2026-12-01 19:54:11" (stored in UTC). */
+export function fmtStamp(sqlUtc: string, lang: Lang): string {
+  const d = new Date(sqlUtc.replace(" ", "T") + "Z");
+  const time = d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return `${fmtDay(iso, lang, ["day", "month"])}, ${time}`;
+}

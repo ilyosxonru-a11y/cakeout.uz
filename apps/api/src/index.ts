@@ -6,6 +6,7 @@ import { handleUpdate } from "./bot";
 import { isAdminId, json, newOrderId, newPickupCode, type Env, type UserRow } from "./env";
 import { getFees, setSupplierStatus, type SupplierStatus } from "./orders";
 import { cleanPayout, maskPayout, validFees } from "./money";
+import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
 import { esc, sendMessage, tg } from "./telegram";
 
 type Vars = { user: UserRow };
@@ -196,6 +197,77 @@ function validProduct(p: Partial<ProductInput>, partial = false): string | null 
   return null;
 }
 
+// ── Partner overview: everything a supplier needs to check at a glance ──
+app.get("/provider/overview", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const db = c.env.DB;
+  const today = tashkentDay();
+  const [orders, products, bookings, money] = await Promise.all([
+    db.prepare(`SELECT i.supplier_status AS s, COUNT(DISTINCT i.order_id) AS n FROM order_items i JOIN orders o ON o.id = i.order_id
+                WHERE i.supplier_id = ? AND o.status IN ('paid', 'preparing', 'ready') GROUP BY i.supplier_status`).bind(sid).all<{ s: string; n: number }>(),
+    db.prepare(`SELECT SUM(active) AS active, COUNT(*) AS total, SUM(CASE WHEN stock IS NOT NULL AND stock <= 2 AND active = 1 THEN 1 ELSE 0 END) AS low FROM products WHERE supplier_id = ?`).bind(sid).first<{ active: number; total: number; low: number }>(),
+    db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(cells), 0) AS cells, MIN(day) AS next_day FROM bookings WHERE supplier_id = ? AND status = 'booked' AND day >= ?`).bind(sid, today).first<{ n: number; cells: number; next_day: string | null }>(),
+    db.prepare(`SELECT COALESCE(SUM(CASE WHEN status = 'pending' THEN amount END), 0) AS pending, COALESCE(SUM(CASE WHEN status = 'paid_out' THEN amount END), 0) AS paid_out
+                FROM order_splits WHERE party_type = 'supplier' AND party_id = ?`).bind(sid).first<{ pending: number; paid_out: number }>(),
+  ]);
+  const by = Object.fromEntries(orders.results.map((r) => [r.s, r.n]));
+  return c.json({
+    orders: { new: by.new ?? 0, accepted: by.accepted ?? 0, ready: by.ready ?? 0 },
+    products: { active: products?.active ?? 0, total: products?.total ?? 0, lowStock: products?.low ?? 0 },
+    bookings: { upcoming: bookings?.n ?? 0, cells: bookings?.cells ?? 0, nextDay: bookings?.next_day ?? null },
+    money: { pending: money?.pending ?? 0, paidOut: money?.paid_out ?? 0 },
+  });
+});
+
+// ── Refrigerator bookings ──
+async function myRegions(c: Context<{ Bindings: Env; Variables: Vars }>, sid: string) {
+  const s = await c.env.DB.prepare(`SELECT regions FROM suppliers WHERE id = ?`).bind(sid).first<{ regions: string }>();
+  return json<string[]>(s?.regions, []);
+}
+
+app.get("/provider/availability", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const regions = await myRegions(c, sid);
+  if (!regions.length) return c.json({ days: [], points: [] });
+  const { results } = await c.env.DB.prepare(`SELECT id FROM points WHERE active = 1 AND region_id IN (${regions.map(() => "?").join(",")})`)
+    .bind(...regions).all<{ id: string }>();
+  const days = nextDays(Math.min(Number(c.req.query("days") ?? 14), 30));
+  return c.json({ days, points: await availability(c.env, results.map((r) => r.id), days, sid) });
+});
+
+app.get("/provider/bookings", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, point_id, day, cells, note, status, created_at FROM bookings WHERE supplier_id = ? AND day >= ? ORDER BY day, id`,
+  ).bind(sid, tashkentDay(Date.now(), -7)).all();
+  return c.json(results);
+});
+
+app.post("/provider/bookings", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const b = await c.req.json<{ pointId: string; day: string; cells: number; note?: string }>();
+  if (!bookableDay(b.day)) return bad(c, "bad_day");
+  if (!Number.isInteger(b.cells) || b.cells < 1 || b.cells > 50) return bad(c, "bad_cells");
+  const point = await c.env.DB.prepare(`SELECT region_id FROM points WHERE id = ? AND active = 1`).bind(b.pointId).first<{ region_id: string }>();
+  if (!point) return bad(c, "bad_point");
+  if (!(await myRegions(c, sid)).includes(point.region_id)) return bad(c, "point_outside_your_regions", 403);
+  const id = await bookCells(c.env, sid, b.pointId, b.day, b.cells, (b.note ?? "").slice(0, 200));
+  return id ? c.json({ id }, 201) : bad(c, "not_enough_space", 409);
+});
+
+app.delete("/provider/bookings/:id", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  // Bookings can be cancelled until the day before.
+  const r = await c.env.DB.prepare(`UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now') WHERE id = ? AND supplier_id = ? AND status = 'booked' AND day > ?`)
+    .bind(Number(c.req.param("id")), sid, tashkentDay()).run();
+  return r.meta.changes ? c.json({ ok: true }) : bad(c, "cannot_cancel", 409);
+});
+
 // ── Payout account: every supplier connects their own before selling ──
 app.put("/provider/payout", requireUser("provider", "admin"), async (c) => {
   const sid = await mySupplierId(c);
@@ -295,7 +367,10 @@ app.post("/admin/suppliers/:id/:action{approve|reject|pause}", requireUser("admi
     const msg = status === "approved"
       ? `🎉 Arizangiz tasdiqlandi! Avval pul tushadigan hisobingizni ulang, so'ng menyuni qo'shing.\nЗаявка одобрена! Сначала подключите счёт для выплат, затем добавьте меню.`
       : `Arizangiz holati: ${status} / Статус заявки: ${status}`;
-    await sendMessage(c.env, s.owner_tg_id, msg, status === "approved" ? [[{ text: "Hamkor kabineti / Кабинет", url: `${c.env.SITE_ORIGIN}/providers/` }]] : undefined);
+    await sendMessage(c.env, s.owner_tg_id, msg, status === "approved" ? [[{ text: "🧁 Hamkor ilovasi / Приложение партнёра", web_app: { url: `${c.env.SITE_ORIGIN}/partner/` } }]] : undefined);
+    // An approved partner's bot menu button opens the Partner app directly.
+    if (status === "approved")
+      await tg(c.env, "setChatMenuButton", { chat_id: s.owner_tg_id, menu_button: { type: "web_app", text: "🧁 Hamkor", web_app: { url: `${c.env.SITE_ORIGIN}/partner/` } } });
   }
   return c.json({ ok: true, status });
 });
@@ -315,7 +390,7 @@ app.put("/admin/settings", requireUser("admin"), async (c) => {
 
 // Refrigerator / kiosk owners per pickup point.
 app.get("/admin/points", requireUser("admin"), async (c) => {
-  const { results } = await c.env.DB.prepare(`SELECT id, name, kind, owner_name, owner_tg_id, owner_payout_method, owner_payout_details FROM points ORDER BY id`).all<Record<string, unknown>>();
+  const { results } = await c.env.DB.prepare(`SELECT id, name, kind, cells, owner_name, owner_tg_id, owner_payout_method, owner_payout_details FROM points ORDER BY id`).all<Record<string, unknown>>();
   return c.json(results.map(({ owner_payout_details, ...p }) => ({
     ...p, name: json(p.name as string, null), owner_payout: maskPayout(p.owner_payout_method as string | null, owner_payout_details as string | null),
   })));
@@ -328,6 +403,21 @@ app.put("/admin/points/:id/owner", requireUser("admin"), async (c) => {
   const res = await c.env.DB.prepare(`UPDATE points SET owner_name = ?, owner_tg_id = ?, owner_payout_method = ?, owner_payout_details = ? WHERE id = ?`)
     .bind(b.name.trim().slice(0, 120), b.tgId ?? null, r.method, JSON.stringify(r.details), c.req.param("id")).run();
   return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+
+// Refrigerator capacity and all upcoming bookings.
+app.put("/admin/points/:id/capacity", requireUser("admin"), async (c) => {
+  const { cells } = await c.req.json<{ cells: number }>();
+  if (!Number.isInteger(cells) || cells < 0 || cells > 500) return bad(c, "bad_cells");
+  const r = await c.env.DB.prepare(`UPDATE points SET cells = ? WHERE id = ?`).bind(cells, c.req.param("id")).run();
+  return r.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+app.get("/admin/bookings", requireUser("admin"), async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT b.id, b.point_id, b.day, b.cells, b.note, s.name AS supplier FROM bookings b JOIN suppliers s ON s.id = b.supplier_id
+     WHERE b.status = 'booked' AND b.day >= ? ORDER BY b.day, b.point_id`,
+  ).bind(tashkentDay()).all();
+  return c.json(results);
 });
 
 // What CakeOut owes each party (pending), and what was already paid out.
@@ -363,6 +453,13 @@ app.post("/admin/payouts/mark-paid", requireUser("admin"), async (c) => {
 app.post("/admin/setup-webhook", requireUser("admin"), async (c) => {
   const url = new URL("/tg/webhook", c.req.url).toString();
   const r = await tg(c.env, "setWebhook", { url, secret_token: c.env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query", "pre_checkout_query"] });
+  // Command menu in the bot (Uzbek default, Russian for ru clients).
+  await tg(c.env, "setMyCommands", { commands: [
+    { command: "start", description: "Bosh menyu" }, { command: "partner", description: "Hamkor ilovasi (qandolatchilar uchun)" }, { command: "help", description: "Yordam" },
+  ] });
+  await tg(c.env, "setMyCommands", { language_code: "ru", commands: [
+    { command: "start", description: "Главное меню" }, { command: "partner", description: "Приложение партнёра (для кондитеров)" }, { command: "help", description: "Помощь" },
+  ] });
   return c.json({ ok: r !== null || c.env.TG_DRY_RUN === "1", url });
 });
 
