@@ -107,7 +107,7 @@ ok(done.status === "ready" && /^\d{6}$/.test(done.pickup_code), "order is ready 
 // 8. Money split: 1% platform, 1% refrigerator owner, rest to the supplier; rates frozen per order
 const bal = async () => (await call("GET", "/admin/balances", null, admin.token)).data;
 const part = (b, type, id) => b.find((r) => r.party_type === type && r.party_id === id);
-let b1 = await bal();
+const b1 = await bal();
 ok(part(b1, "supplier", "s-3003")?.pending === 189000 - 1890 - 1890, "supplier is owed 185 220 for a 189 000 order", JSON.stringify(part(b1, "supplier", "s-3003")));
 ok(part(b1, "point_owner", "tsh-amir")?.pending === 1890, "refrigerator owner (Amir Temur point) gets 1% = 1 890");
 ok(part(b1, "platform", "cakeout")?.pending >= 1890, "platform gets its 1%");
@@ -120,18 +120,18 @@ ok((await call("PUT", "/admin/settings", { platformBp: 250, pointOwnerBp: 50 }, 
 const o3 = (await call("POST", "/orders", { pointId: "tsh-amir", payMethod: "click", items: [{ productId: np.data.id, qty: 1 }] }, cust.token)).data;
 await hook({ message: { chat: { id: 2002, type: "private" }, from: from(2002), successful_payment: { invoice_payload: o3.id, total_amount: 18900000, currency: "UZS", telegram_payment_charge_id: "ch_3" } } });
 await hook({ message: { chat: { id: 2002, type: "private" }, from: from(2002), successful_payment: { invoice_payload: o3.id, total_amount: 18900000, currency: "UZS", telegram_payment_charge_id: "ch_3" } } });
-let b2 = await bal();
+const b2 = await bal();
 ok(part(b2, "supplier", "s-3003").pending === 185220 + (189000 - 4725 - 945), "new order uses the new rates (supplier +183 330); the old order keeps its 1%+1%");
 ok(part(b2, "point_owner", "tsh-amir").pending === 1890 + 945, "refrigerator owner +945 (0.5%), counted once despite a repeated payment webhook");
 
 ok((await call("PATCH", `/provider/orders/${o3.id}`, { status: "rejected" }, prov.token)).data?.ok, "partner rejects the new order");
-let b3 = await bal();
+const b3 = await bal();
 ok(part(b3, "supplier", "s-3003").pending === 185220 && part(b3, "point_owner", "tsh-amir").pending === 1890, "rejected part's shares are cancelled");
 
 ok((await call("PUT", "/admin/points/tsh-amir/owner", { name: "Amir Temur Kiosk MChJ", method: "click", details: { holder: "Amir Temur Kiosk", phone: "+998 90 111 22 33" } }, admin.token)).data?.ok, "admin sets the refrigerator owner with a Click wallet");
 ok((await call("GET", "/admin/points", null, admin.token)).data.find((p) => p.id === "tsh-amir").owner_payout.phone === "•••• 2233", "owner payout shown masked");
 ok((await call("POST", "/admin/payouts/mark-paid", { partyType: "supplier", partyId: "s-3003" }, admin.token)).data.rows >= 1, "admin marks the supplier as paid out");
-let b4 = await bal();
+const b4 = await bal();
 ok(part(b4, "supplier", "s-3003").pending === 0 && part(b4, "supplier", "s-3003").paid_out === 185220, "balance moves from pending to paid out");
 await call("PUT", "/admin/settings", { platformBp: 100, pointOwnerBp: 100 }, admin.token);
 

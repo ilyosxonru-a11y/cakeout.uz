@@ -87,7 +87,7 @@ export function PointsMap({
   useEffect(() => {
     const m = map.current, leaflet = L.current;
     if (!ready || !m || !leaflet) return;
-    markers.current.forEach((mk) => mk.remove());
+    for (const mk of markers.current.values()) mk.remove();
     markers.current.clear();
     const shown = points.filter((p) => visibleIds.includes(p.id));
     for (const p of shown) {

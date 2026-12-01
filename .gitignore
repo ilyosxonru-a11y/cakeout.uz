@@ -12,3 +12,6 @@ next-env.d.ts
 
 # shared bundles
 docs/*.zip
+.env.local
+.env.*.local
+apps/api/.staging.local

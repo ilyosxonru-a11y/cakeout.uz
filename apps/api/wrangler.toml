@@ -27,3 +27,24 @@ DEMO_PAYMENTS = "1"
 [triggers]
 # Daily at 01:00 UTC (06:00 Tashkent): accrue monthly rent for rent contracts.
 crons = ["0 1 * * *", "30 * * * *"]  # daily rent rows; hourly freshness check
+
+# ── Staging (ADR-003): separate Worker + database, never sends Telegram messages. ──
+# Deploy: `npx wrangler deploy --env staging` (or `npm run deploy:staging` from the repo root).
+# Secrets (staging only): SESSION_SECRET, WEBHOOK_SECRET, DEV_LOGIN_KEY, ADMIN_TG_IDS — `wrangler secret put NAME --env staging`.
+[env.staging]
+name = "cakeout-api-staging"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "cakeout-staging"
+database_id = "cf0c1c5c-acb8-445d-9450-866b14a1f77f"
+migrations_dir = "migrations"
+
+[env.staging.vars]
+SITE_ORIGIN = "https://cakeout-staging.cakeout-api.workers.dev"
+BOT_USERNAME = "CakeOutUzBot"
+DEMO_PAYMENTS = "1"
+TG_DRY_RUN = "1"
+
+[env.staging.triggers]
+crons = ["0 1 * * *", "30 * * * *"]

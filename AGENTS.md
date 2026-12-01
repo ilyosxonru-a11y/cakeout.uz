@@ -10,7 +10,14 @@ kiosks across Uzbekistan (cakeout.uz). Customers order on the website or the Tel
 open the fridge door with a QR code. Suppliers ("partners") and fridge owners have their own Telegram Mini Apps.
 Read `docs/CakeOut-status.pdf` for the full picture: what's built, what's live, and the checklist of what's waiting.
 
-## 2. Repository layout
+## 2. Architecture and roadmap
+
+- Backend stays on **Cloudflare Workers + D1** (decision ADR-001 in `docs/ARCHITECTURE_DECISIONS.md`), not NestJS/PostgreSQL.
+  Don't introduce another backend, ORM or database without the owner's approval.
+- The roadmap (phases 1–11 of the owner's master instruction) is tracked in `DEVELOPMENT_PROGRESS.md`. Read it first;
+  update it at the end of each phase. The audit is in `docs/TECHNICAL_AUDIT.md`.
+
+## 2b. Repository layout
 
 ```
 apps/web/              website + Mini Apps (Next.js 16 static export, React 19, TypeScript)
@@ -24,7 +31,10 @@ apps/api/              server: Cloudflare Worker (Hono) + D1 (SQLite)
   migrations/          0001…0011 — numbered SQL migrations, applied in order, never edited once live
   scripts/e2e*.mjs     end-to-end tests against a local server
   test/*.test.ts       unit tests (vitest)
-.github/workflows/     deploy-pages.yml publishes the website
+.github/workflows/     deploy-pages.yml publishes the website (main) · checks.yml runs on pull requests
+scripts/               setup-dev.mjs, deploy-staging.mjs
+package.json           repository scripts (setup, check, lint, test, test:e2e, deploy:staging) — no workspaces
+biome.json             lint rules (Biome; ESLint doesn't support TypeScript 7)
 ```
 
 ## 3. Git workflow (most important)
@@ -56,6 +66,10 @@ apps/api/              server: Cloudflare Worker (Hono) + D1 (SQLite)
   `wrangler d1 migrations apply --remote` and `wrangler deploy`, and only after the owner says yes.
   Codex: write the code and the migration, then say in the pull request that a server deploy / migration is needed.
 - If web code depends on new API routes, the server must be deployed **before** the web change is merged.
+- **Staging** (`npm run deploy:staging`): website https://cakeout-staging.cakeout-api.workers.dev, API
+  `cakeout-api-staging`, database `cakeout-staging`. Separate secrets, no Telegram messages. Show unfinished work
+  there, never on cakeout.uz. Staging test logins need the key in `apps/api/.staging.local` (git-ignored).
+- Don't run `wrangler pages …` inside `apps/web`: Wrangler auto-converts the Next.js app to OpenNext and edits files.
 
 ## 5. Database migrations
 
@@ -88,23 +102,16 @@ apps/api/              server: Cloudflare Worker (Hono) + D1 (SQLite)
 ## 8. Before opening a pull request
 
 ```bash
-# Server (apps/api)
-npm install
-npx tsc --noEmit
-npx vitest run
-cp .dev.vars.example .dev.vars                      # first time only
-npx wrangler d1 migrations apply cakeout --local    # fresh local database (delete .wrangler/state to reset)
-npx wrangler dev --port 8787 --ip 127.0.0.1         # in another terminal
-node scripts/e2e.mjs                                # then each e2e-*.mjs; run e2e-pilot.mjs last
-
-# Website (apps/web)
-npm install
-npx tsc --noEmit
-NEXT_PUBLIC_API_URL=http://127.0.0.1:8787 npm run build   # build against the local server
+npm run setup        # first time: installs root + both apps, creates apps/api/.dev.vars (fake local values)
+npm run check        # type checks (both apps) + lint (0 errors) + unit tests
+npm run test:e2e     # fresh LOCAL database → local API → all end-to-end suites → stop
+npm run build:web    # the website still builds (demo mode)
 ```
 
-All existing tests must pass. Add tests for new server behaviour (a new `scripts/e2e-<feature>.mjs` or unit test).
-The local site must be opened on `localhost` (not 127.0.0.1) — the API only allows that origin locally.
+GitHub Actions runs the same steps on every pull request (`.github/workflows/checks.yml`).
+All existing tests must pass. Add tests for new server behaviour (a new `apps/api/scripts/e2e-<feature>.mjs`, added to
+the list in `run-e2e.mjs`, or a unit test). Lint warnings (hook dependencies, accessibility) are allowed but don't add new ones.
+Open the local site on `localhost` (not 127.0.0.1) — the API only allows that origin locally.
 
 ## 9. Talking to the owner
 

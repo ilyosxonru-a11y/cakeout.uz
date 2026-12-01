@@ -102,6 +102,8 @@ app.post("/auth/webapp", async (c) => {
 /** Local testing only: the Telegram widget can't run on localhost. Disabled unless TG_DRY_RUN=1. */
 app.post("/auth/dev", async (c) => {
   if (c.env.TG_DRY_RUN !== "1") return bad(c, "not_found", 404);
+  // Staging is public: test logins there need the DEV_LOGIN_KEY secret (locally it isn't set, so it's open).
+  if (c.env.DEV_LOGIN_KEY && !safeEqual(c.req.header("x-dev-key") ?? "", c.env.DEV_LOGIN_KEY)) return bad(c, "not_found", 404);
   const { id, first_name } = await c.req.json<{ id: number; first_name: string }>();
   return upsertAndIssue(c, { id, first_name: first_name ?? "Dev" });
 });

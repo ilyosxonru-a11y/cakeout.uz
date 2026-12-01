@@ -52,7 +52,8 @@ export function demoStock(): StockMap {
   const out: StockMap = {};
   const seed = (s: string) => [...s].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
   for (const pt of points) {
-    const m: Record<string, number> = (out[pt.id] = {});
+    const m: Record<string, number> = {};
+    out[pt.id] = m;
     for (const p of products) {
       const n = seed(pt.id + p.id);
       if (!p.preorder) m[stockKey(p.id, "whole")] = 2 + (n % 3);

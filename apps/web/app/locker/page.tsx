@@ -62,7 +62,7 @@ export default function LockerPage() {
         setCamera(false);
       }
     })();
-    return () => { stop = true; stream?.getTracks().forEach((tr) => tr.stop()); };
+    return () => { stop = true; for (const tr of stream?.getTracks() ?? []) tr.stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, pointId]);
 

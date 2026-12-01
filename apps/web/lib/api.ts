@@ -84,7 +84,8 @@ export async function loadStock(): Promise<StockMap> {
   const out: StockMap = {};
   for (const k of Object.keys(freshUntil)) delete freshUntil[k];
   for (const r of rows) {
-    (out[r.point_id] ??= {})[`${r.product_id}|${r.variant}`] = r.qty;
+    out[r.point_id] ??= {};
+    out[r.point_id][`${r.product_id}|${r.variant}`] = r.qty;
     if (r.best_before) freshUntil[`${r.point_id}|${r.product_id}|${r.variant}`] = r.best_before;
   }
   return out;

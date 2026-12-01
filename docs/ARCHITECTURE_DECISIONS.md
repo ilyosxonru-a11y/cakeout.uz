@@ -1,0 +1,64 @@
+# Architecture decisions
+
+Short records of decisions that shape the codebase. Newest last. Each says what was decided, why, and what
+would make us revisit it.
+
+## ADR-001 — Keep Cloudflare Workers + D1 for the pilot (2 Dec 2026)
+
+**Decision.** The backend stays on Cloudflare Workers (Hono, TypeScript) with Cloudflare D1 (SQLite), instead of
+the NestJS + PostgreSQL + Prisma + Redis/BullMQ on a VPS listed in the master instruction. Approved by the owner.
+
+**Why.** The platform is already live on this stack with 247 end-to-end checks passing; rewriting it before the pilot
+adds risk without adding features. It costs ≈ $0–5/month, needs no server maintenance, and includes HTTPS, scaling
+and point-in-time restore (D1 Time Travel, 30 days).
+
+**How the instruction's components map:**
+
+| Instruction | Used instead |
+|---|---|
+| NestJS modules | Hono routes + one module per domain in `apps/api/src/*.ts` (orders, sales, freshness, refunds, lowstock, pilot, owners, bookings, review, bot, money) |
+| PostgreSQL + Prisma migrations | D1 (SQLite) + numbered SQL migrations in `apps/api/migrations` |
+| DB transactions | `DB.batch()` (atomic) + conditional updates (`… WHERE qty >= ?`) with explicit rollback |
+| Redis + BullMQ | Cron Triggers today; Cloudflare Queues when real background jobs are needed |
+| Docker + VPS + Caddy | Workers + GitHub Pages / Cloudflare Pages (HTTPS included); local dev with `wrangler dev` |
+| Locker connections | HTTPS from the reader today; Durable Objects for a live per-fridge connection later |
+
+**Keeping a move possible.** Plain SQL only (no D1-specific features), money as integers, business rules in modules
+rather than in route handlers, and end-to-end tests that talk HTTP — so a later port to PostgreSQL can be checked
+against the same tests.
+
+**Revisit when:** the database nears D1's 10 GB limit, we need long multi-step transactions D1 can't express,
+locker hardware needs a protocol Workers can't serve (e.g. raw MQTT without a bridge), or hosting must move.
+
+## ADR-002 — No Docker for development (2 Dec 2026)
+
+**Decision.** Local development uses `wrangler dev` (local D1 file) and `next build`/`next dev`; no Docker containers.
+The old `Dockerfile`, `docker-compose.yml` and `Caddyfile` stay as an optional way to self-host the static website.
+
+**Why.** There is no PostgreSQL or Redis to run locally (ADR-001); `wrangler dev` runs the same Worker runtime as
+production.
+
+## ADR-003 — Staging environment (2 Dec 2026)
+
+**Decision.** A separate staging Worker (`cakeout-api-staging`) with its own D1 database (`cakeout-staging`) and a
+staging website served as static files by a Worker (`cakeout-staging.cakeout-api.workers.dev`,
+config `apps/web/wrangler.staging.jsonc`). Deploy both with `npm run deploy:staging`. Staging never sends Telegram messages
+(`TG_DRY_RUN=1`) and never shares secrets or data with production. Unfinished work is shown there, not on cakeout.uz.
+
+## ADR-004 — Branches and releases (2 Dec 2026)
+
+**Decision.** Work happens on `claude/<task>` / `codex/<task>` branches; the owner approves merges to `main`.
+A merge to `main` publishes the website; the production API and database are only updated from the owner's Mac
+after the owner says yes. Pull requests run type checks, lint, unit and end-to-end tests in GitHub Actions.
+
+**Note.** The Workers Free plan allows 5 cron triggers per account: production uses 2 and staging 2. A new scheduled
+job needs one of the free slots, or staging's crons removed, or Workers Paid (≈ $5/month).
+
+## ADR-005 — Biome for linting (2 Dec 2026)
+
+**Decision.** Lint both apps with Biome (one dev dependency at the repository root, `biome.json`), not ESLint.
+
+**Why.** The project uses TypeScript 7; `typescript-eslint` only supports TypeScript below 6.1. Biome doesn't depend on
+the TypeScript compiler. Pure style rules are off; rules that catch bugs are errors; React hook dependencies and
+accessibility hints are warnings (46 at the time of adoption) to work through over time. Formatting is not enforced,
+so existing files aren't rewritten.

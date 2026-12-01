@@ -1,6 +1,10 @@
+# Local development only — fake values. Copy to .dev.vars (ignored by git).
+# Real production/staging values: `npx wrangler secret put NAME [--env staging]`.
 BOT_TOKEN=111111:LOCAL-TEST-TOKEN-not-real
 WEBHOOK_SECRET=local-webhook-secret
 SESSION_SECRET=local-session-secret
 ADMIN_TG_IDS=1001
 PAYMENT_TOKEN_CLICK=LOCAL-TEST-PAYMENT-TOKEN
+LOCKER_KEY=local-locker-key
+# Log Telegram calls instead of sending them, and allow POST /auth/dev test logins.
 TG_DRY_RUN=1

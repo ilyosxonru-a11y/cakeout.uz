@@ -15,6 +15,7 @@ export function QrTicket({ qr, code, point, cell }: { qr: string; code?: string 
   return (
     <div className="ticket qr-ticket">
       <div className="ticket-head"><span className="ok"><Icon name="check" size={15} /></span>{t("qr_title")}</div>
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: SVG generated locally by the qrcode library from our own signed payload, never from user input */}
       <div className="qr-box" role="img" aria-label={t("qr_title")} dangerouslySetInnerHTML={{ __html: svg }} />
       <p className="qr-hint">{t("qr_hint")}</p>
       {code && <div className="qr-code"><span>{t("backup_code")}</span><b>{code.slice(0, 3)} {code.slice(3)}</b></div>}

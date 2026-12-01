@@ -15,6 +15,7 @@ export type Env = {
   LOCKER_KEY?: string;
   /** "1" in local dev: log Telegram API calls instead of sending them. */
   TG_DRY_RUN?: string;
+  DEV_LOGIN_KEY?: string; // staging only: required header for POST /auth/dev
 };
 
 export type Role = "customer" | "provider" | "admin";

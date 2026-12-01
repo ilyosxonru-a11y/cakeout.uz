@@ -1,0 +1,11 @@
+// Staging website only (ADR-003): the static export in ./out served by Cloudflare as plain files.
+// Deploy with `npm run deploy:staging` from the repository root — never used for production (that's GitHub Pages).
+{
+  "name": "cakeout-staging",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./out",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}
