@@ -39,18 +39,22 @@ export async function getFees(env: Env): Promise<Fees> {
  */
 async function recordSplits(env: Env, orderId: string) {
   const fees = await getFees(env);
-  const o = await env.DB.prepare(`SELECT point_id FROM orders WHERE id = ?`).bind(orderId).first<{ point_id: string }>();
+  const o = await env.DB.prepare(
+    `SELECT o.point_id, p.contract_type, p.contract_fee_bp FROM orders o JOIN points p ON p.id = o.point_id WHERE o.id = ?`,
+  ).bind(orderId).first<{ point_id: string; contract_type: string; contract_fee_bp: number | null }>();
   if (!o) return;
+  const rent = o.contract_type === "rent";
+  if (!rent && o.contract_fee_bp !== null) fees.pointOwnerBp = o.contract_fee_bp; // this owner's own % rate
   const { results: parts } = await env.DB.prepare(
     `SELECT supplier_id, SUM(price * qty) AS subtotal FROM order_items WHERE order_id = ? GROUP BY supplier_id`,
   ).bind(orderId).all<{ supplier_id: string; subtotal: number }>();
   const rows = parts.flatMap((p) => {
     const s = splitPart(p.subtotal, fees);
-    return [
-      ["platform", "cakeout", s.platform],
-      ["point_owner", o.point_id, s.pointOwner],
-      ["supplier", p.supplier_id, s.supplier],
-    ].map(([type, id, amount]) =>
+    // Rent contract: the refrigerator share stays with CakeOut, which pays the owner a fixed monthly rent.
+    const rows: [string, string, number][] = rent
+      ? [["platform", "cakeout", s.platform + s.pointOwner], ["supplier", p.supplier_id, s.supplier]]
+      : [["platform", "cakeout", s.platform], ["point_owner", o.point_id, s.pointOwner], ["supplier", p.supplier_id, s.supplier]];
+    return rows.map(([type, id, amount]) =>
       env.DB.prepare(`INSERT OR IGNORE INTO order_splits (order_id, supplier_id, party_type, party_id, amount) VALUES (?, ?, ?, ?, ?)`)
         .bind(orderId, p.supplier_id, type, id, amount));
   });

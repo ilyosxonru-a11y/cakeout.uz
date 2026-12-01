@@ -8,11 +8,16 @@ import { api, apiEnabled, ApiError } from "@/lib/api";
 import { SignIn } from "@/components/Telegram";
 import { Icon } from "@/components/Icon";
 import { PayoutForm, PayoutSummary, type MaskedPayout } from "@/components/PayoutForm";
+import { MonthlyTable } from "@/components/MonthlyTable";
 import type { Key } from "@/lib/i18n";
 
 type Pending = { id: string; name: string; phone: string | null; about: string | null; regions: string; username: string | null };
 type Balance = { party_type: "platform" | "point_owner" | "supplier"; party_id: string; pending: number; paid_out: number; orders: number; name: string | null; point_name: L10n | null; payout: MaskedPayout };
-type AdminPoint = { id: string; name: L10n; kind: string; cells: number; owner_name: string | null; owner_payout: MaskedPayout };
+type AdminPoint = {
+  id: string; name: L10n; kind: string; cells: number; owner_name: string | null; owner_tg_id: number | null; owner_payout: MaskedPayout;
+  contract_type: "percent" | "rent"; contract_fee_bp: number | null; rent_monthly: number | null; contract_start: string | null;
+};
+type ReportMonth = { month: string; orders: number; sales: number; platformIncome: number; ownerShares: number; rent: number; suppliers: number; net: number };
 type AdminBooking = { id: number; point_id: string; day: string; cells: number; note: string; supplier: string };
 
 /** Admin: partner applications, fees, money owed to each party, refrigerator owners, bot webhook. */
@@ -39,6 +44,7 @@ export default function AdminPage() {
           <button className="btn tg" onClick={webhook}><Icon name="send" size={18} /> {t("adm_webhook")}</button>
           <Applications />
           <Fees />
+          <Report />
           <Balances />
           <Owners />
           <AdminBookings />
@@ -155,11 +161,14 @@ function Balances() {
 }
 
 function Owners() {
-  const { t, l } = useStore();
+  const { t, l, lang, showToast } = useStore();
   const [list, setList] = useState<AdminPoint[] | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [contractFor, setContractFor] = useState<string | null>(null);
+  const [invite, setInvite] = useState<{ id: string; link: string } | null>(null);
   const [name, setName] = useState("");
   const load = () => api<AdminPoint[]>("/admin/points").then(setList).catch(() => setList([]));
+  const makeInvite = async (id: string) => setInvite({ id, link: (await api<{ link: string }>(`/admin/points/${id}/invite`, { method: "POST" })).link });
   useEffect(() => { load(); }, []);
 
   return (
@@ -174,6 +183,10 @@ function Owners() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <b>{l(p.name)}</b>
                   {p.owner_name ? <span className="payout-summary">{p.owner_name} · <PayoutSummary p={p.owner_payout} /></span> : <span className="meta">{t("adm_owner_none")}</span>}
+                  <span className="meta">
+                    {t("adm_contract")}: {p.contract_type === "rent" ? `${t("adm_c_rent")} ${formatPrice(p.rent_monthly ?? 0, lang)}` : `${t("adm_c_percent")} ${((p.contract_fee_bp ?? 100) / 100).toLocaleString("ru-RU")}%${p.contract_fee_bp == null ? "*" : ""}`}
+                    {" · "}{p.owner_tg_id ? `✓ ${t("adm_linked")}` : t("adm_not_linked")}
+                  </span>
                 </div>
                 <label className="cap" title={t("bk_cells")}>
                   <Icon name="locker" size={15} />
@@ -183,8 +196,20 @@ function Owners() {
                       if (Number.isInteger(v) && v !== p.cells) { await api(`/admin/points/${p.id}/capacity`, { method: "PUT", body: { cells: v } }); load(); }
                     }} />
                 </label>
-                <button className="btn ghost small" onClick={() => { setEditing(editing === p.id ? null : p.id); setName(p.owner_name ?? ""); }}>{p.owner_name ? t("po_change") : t("adm_owner_add")}</button>
+                <div className="adm-actions">
+                  <button className="btn ghost small" onClick={() => setContractFor(contractFor === p.id ? null : p.id)}>{t("adm_contract")}</button>
+                  <button className="btn ghost small" onClick={() => makeInvite(p.id)}><Icon name="send" size={14} /> {t("adm_invite")}</button>
+                  <button className="btn ghost small" onClick={() => { setEditing(editing === p.id ? null : p.id); setName(p.owner_name ?? ""); }}>{p.owner_name ? t("po_change") : t("adm_owner_add")}</button>
+                </div>
               </div>
+              {invite?.id === p.id && (
+                <div className="invite-box">
+                  <span className="meta">{t("adm_invite_hint")}</span>
+                  <code>{invite.link}</code>
+                  <button className="btn small" onClick={() => { navigator.clipboard?.writeText(invite.link); showToast(t("copied")); }}>{t("copy")}</button>
+                </div>
+              )}
+              {contractFor === p.id && <ContractForm p={p} onDone={() => { setContractFor(null); load(); }} />}
               {editing === p.id && (
                 <div style={{ marginTop: 10 }}>
                   <PayoutForm
@@ -229,6 +254,67 @@ function AdminBookings() {
             })}
           </tbody>
         </table>
+      )}
+    </section>
+  );
+}
+
+function ContractForm({ p, onDone }: { p: AdminPoint; onDone: () => void }) {
+  const { t } = useStore();
+  const [type, setType] = useState<"percent" | "rent">(p.contract_type);
+  const [pct, setPct] = useState(p.contract_fee_bp == null ? "" : String(p.contract_fee_bp / 100));
+  const [rent, setRent] = useState(p.rent_monthly ? String(p.rent_monthly) : "");
+  const [start, setStart] = useState(p.contract_start ?? new Date().toISOString().slice(0, 10));
+  const [err, setErr] = useState<string | null>(null);
+  const save = async () => {
+    setErr(null);
+    try {
+      await api(`/admin/points/${p.id}/contract`, { method: "PUT", body: {
+        type, start,
+        feeBp: type === "percent" && pct.trim() !== "" ? Math.round(Number(pct.replace(",", ".")) * 100) : null,
+        rentMonthly: type === "rent" ? Number(rent.replace(/\D/g, "")) : null,
+      } });
+      onDone();
+    } catch (e) { setErr(e instanceof ApiError ? e.code : String(e)); }
+  };
+  return (
+    <form className="pd-form" style={{ marginTop: 10 }} onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <div className="seg" style={{ margin: 0 }}>
+        <button type="button" className={type === "percent" ? "on" : ""} onClick={() => setType("percent")}>{t("adm_c_percent")}</button>
+        <button type="button" className={type === "rent" ? "on" : ""} onClick={() => setType("rent")}>{t("adm_c_rent")}</button>
+      </div>
+      <div className="pd-grid two">
+        {type === "percent"
+          ? <label>{t("adm_c_pct")}<input inputMode="decimal" value={pct} placeholder="1" onChange={(e) => setPct(e.target.value)} /></label>
+          : <label>{t("adm_c_amount")}<input required inputMode="numeric" value={rent} placeholder="1 500 000" onChange={(e) => setRent(e.target.value)} /></label>}
+        <label>{t("adm_c_start")}<input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+      </div>
+      {err && <div className="notice">{err}</div>}
+      <div className="pd-actions"><button type="button" className="btn ghost" onClick={onDone}>{t("cancel")}</button><button className="btn">{t("save")}</button></div>
+    </form>
+  );
+}
+
+function Report() {
+  const { t } = useStore();
+  const [rows, setRows] = useState<ReportMonth[] | null>(null);
+  useEffect(() => { api<ReportMonth[]>("/admin/report").then(setRows).catch(() => setRows([])); }, []);
+  return (
+    <section style={{ marginTop: 40 }}>
+      <div className="section-head"><h2>{t("rep_title")}</h2></div>
+      {rows === null ? <p className="muted">{t("loading")}</p> : (
+        <MonthlyTable
+          rows={rows}
+          empty={t("mo_empty")}
+          columns={[
+            { key: "sales", label: t("ow_sales") },
+            { key: "platformIncome", label: t("rep_platform") },
+            { key: "ownerShares", label: t("rep_owner_shares"), muted: true },
+            { key: "rent", label: t("rep_rent"), muted: true },
+            { key: "suppliers", label: t("rep_suppliers"), muted: true },
+            { key: "net", label: t("rep_net"), strong: true },
+          ]}
+        />
       )}
     </section>
   );

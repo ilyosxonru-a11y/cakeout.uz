@@ -3,6 +3,7 @@ import type { Env } from "./env";
 import { isAdminId } from "./env";
 import { onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
 import { esc, fmtSum, sendMessage, tg } from "./telegram";
+import { claimOwner } from "./owners";
 
 type TgFrom = { id: number; first_name: string; last_name?: string; username?: string; language_code?: string };
 type Update = {
@@ -36,6 +37,13 @@ const L = {
     ru: "ℹ️ <b>Помощь</b>\n\n• Заказать — кнопка «🍰 Сделать заказ»\n• Для партнёров — /partner\n• Вопросы — пишите в нашу группу или оставьте сообщение здесь.",
   },
   notYours: { uz: "Bu buyurtma sizga tegishli emas.", ru: "Этот заказ не ваш." },
+  ownerLinked: {
+    uz: "🧊 Siz <b>{point}</b> muzlatkichining egasi sifatida ulandingiz!\n\nBalans, oylik daromad va bronlarni kuzatish uchun ilovani oching.",
+    ru: "🧊 Вы подключены как владелец холодильника <b>{point}</b>!\n\nОткройте приложение, чтобы видеть баланс, месячный доход и брони.",
+  },
+  ownerBad: { uz: "Taklif havolasi eskirgan yoki allaqachon ishlatilgan. Admin'dan yangisini so'rang.", ru: "Ссылка-приглашение устарела или уже использована. Попросите новую у администратора." },
+  ownerBtn: { uz: "🧊 Ega kabineti", ru: "🧊 Кабинет владельца" },
+  ownerInfo: { uz: "🧊 <b>Muzlatkich egasi kabineti</b>\n\nBalans, oylik daromad va muzlatkich bandligi.", ru: "🧊 <b>Кабинет владельца холодильника</b>\n\nБаланс, месячный доход и загрузка холодильника." },
 } as const;
 const lang = (f?: TgFrom) => (f?.language_code === "ru" ? "ru" : "uz");
 const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
@@ -93,6 +101,14 @@ export async function handleUpdate(env: Env, u: Update) {
   // ── /start and deep links (t.me/CakeOutUzBot?start=pay_<orderId>) ──
   if (m.text?.startsWith("/start")) {
     const payload = m.text.split(" ")[1] ?? "";
+    const own = payload.match(/^own_([a-z0-9]{10,32})$/);
+    if (own) {
+      const p = await claimOwner(env, own[1], { id: m.from.id, first_name: m.from.first_name });
+      if (!p) { await sendMessage(env, m.chat.id, L.ownerBad[lg]); return; }
+      await sendMessage(env, m.chat.id, fill(L.ownerLinked[lg], { point: esc(p.name[lg] ?? p.name.uz ?? p.id) }), [[{ text: L.ownerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/owner/` } }]]);
+      await tg(env, "setChatMenuButton", { chat_id: m.chat.id, menu_button: { type: "web_app", text: "🧊 Kabinet", web_app: { url: `${env.SITE_ORIGIN}/owner/` } } });
+      return;
+    }
     const pay = payload.match(/^pay_([A-Z0-9]{8})$/);
     if (pay) {
       const o = await env.DB.prepare(
@@ -127,6 +143,10 @@ export async function handleUpdate(env: Env, u: Update) {
   // Partner Mini App: anyone can open it (it shows the application form to non-partners).
   if (m.text === "/partner") {
     await sendMessage(env, m.chat.id, L.partner[lg], [[{ text: L.partnerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/partner/` } }]]);
+    return;
+  }
+  if (m.text === "/owner") {
+    await sendMessage(env, m.chat.id, L.ownerInfo[lg], [[{ text: L.ownerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/owner/` } }]]);
     return;
   }
   if (m.text === "/help") {

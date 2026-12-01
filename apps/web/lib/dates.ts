@@ -29,3 +29,15 @@ export function fmtStamp(sqlUtc: string, lang: Lang): string {
   const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   return `${fmtDay(iso, lang, ["day", "month"])}, ${time}`;
 }
+
+const UZ_MON_FULL = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentabr", "Oktabr", "Noyabr", "Dekabr"];
+
+/** "2026-12" → "Dekabr 2026" / "декабрь 2026 г." / "December 2026". */
+export function fmtMonth(ym: string, lang: Lang): string {
+  const [y, m] = ym.split("-").map(Number);
+  if (lang === "uz" || lang === "cy") {
+    const s = `${UZ_MON_FULL[m - 1]} ${y}`;
+    return lang === "cy" ? toCyrillic(s) : s;
+  }
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(lang === "en" ? "en-GB" : "ru-RU", { month: "long", year: "numeric", timeZone: "UTC" });
+}

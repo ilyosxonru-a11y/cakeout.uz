@@ -6,6 +6,7 @@ import { useStore } from "@/lib/store";
 import { api, ApiError, loadCatalog, type ApiProduct, type ApiProviderLine, type ApiSupplier } from "@/lib/api";
 import { Icon } from "./Icon";
 import { PayoutForm, PayoutSummary, type PayoutMethod } from "./PayoutForm";
+import { MonthlyTable } from "./MonthlyTable";
 import type { Key } from "@/lib/i18n";
 
 /** Partner dashboard (signed-in, API enabled): apply → approval → connect payout account → menu and orders. */
@@ -243,13 +244,18 @@ export const savePayout = (after: () => void) => async (method: PayoutMethod, de
   }
 };
 
+type SupplierMonth = { month: string; orders: number; sales: number; platformFee: number; ownerFee: number; net: number; paidOut: number };
 type Earnings = { fees: { platformBp: number; pointOwnerBp: number }; pending?: { amount: number; orders: number }; paid_out?: { amount: number; orders: number } };
 
 export function PayoutTab({ supplier, onChange }: { supplier: ApiSupplier; onChange: () => void }) {
   const { t, lang } = useStore();
   const [editing, setEditing] = useState(false);
   const [e, setE] = useState<Earnings | null>(null);
-  useEffect(() => { api<Earnings>("/provider/earnings").then(setE).catch(() => {}); }, []);
+  const [months, setMonths] = useState<SupplierMonth[]>([]);
+  useEffect(() => {
+    api<Earnings>("/provider/earnings").then(setE).catch(() => {});
+    api<SupplierMonth[]>("/provider/monthly").then(setMonths).catch(() => {});
+  }, []);
   const pct = (bp: number) => (bp / 100).toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 
   return (
@@ -261,6 +267,18 @@ export function PayoutTab({ supplier, onChange }: { supplier: ApiSupplier; onCha
           <p className="muted earn-rule">{t("earn_rule", { p: pct(e.fees.platformBp), o: pct(e.fees.pointOwnerBp) })}</p>
         </div>
       )}
+      <div className="mp-sub" style={{ marginTop: 6 }}>{t("mo_title")}</div>
+      <MonthlyTable
+        rows={months}
+        empty={t("mo_empty")}
+        columns={[
+          { key: "sales", label: t("ow_sales") },
+          { key: "platformFee", label: t("mo_fee_cakeout"), muted: true },
+          { key: "ownerFee", label: t("mo_fee_owner"), muted: true },
+          { key: "net", label: t("mo_net"), strong: true },
+          { key: "paidOut", label: t("ow_paid") },
+        ]}
+      />
       {editing ? (
         <PayoutForm onSubmit={savePayout(() => { setEditing(false); onChange(); })} />
       ) : (

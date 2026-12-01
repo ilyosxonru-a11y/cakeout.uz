@@ -7,6 +7,7 @@ import { isAdminId, json, newOrderId, newPickupCode, type Env, type UserRow } fr
 import { getFees, setSupplierStatus, type SupplierStatus } from "./orders";
 import { cleanPayout, maskPayout, validFees } from "./money";
 import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
+import { claimOwner, ensureRent, ownerSummary, platformMonthly, supplierMonthly } from "./owners";
 import { esc, sendMessage, tg } from "./telegram";
 
 type Vars = { user: UserRow };
@@ -102,11 +103,14 @@ app.post("/auth/dev", async (c) => {
 app.get("/me", requireUser(), async (c) => {
   const u = c.get("user");
   const s = await c.env.DB.prepare(`SELECT * FROM suppliers WHERE owner_tg_id = ?`).bind(u.tg_id).first<Record<string, unknown>>();
-  if (!s) return c.json({ user: u, supplier: null });
+  const owned = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM points WHERE owner_tg_id = ?`).bind(u.tg_id).first<{ n: number }>();
+  const owner = owned?.n ? { points: owned.n } : null;
+  if (!s) return c.json({ user: u, supplier: null, owner });
   const { payout_details, ...rest } = s; // never send full account numbers back
   return c.json({
     user: u,
     supplier: { ...rest, regions: json(s.regions as string, []), payout: maskPayout(s.payout_method as string | null, payout_details as string | null), payout_ready: !!s.payout_method },
+    owner,
   });
 });
 
@@ -268,6 +272,32 @@ app.delete("/provider/bookings/:id", requireUser("provider", "admin"), async (c)
   return r.meta.changes ? c.json({ ok: true }) : bad(c, "cannot_cancel", 409);
 });
 
+app.get("/provider/monthly", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  return c.json(await supplierMonthly(c.env, sid));
+});
+
+// ── Refrigerator owners ──
+app.post("/owner/claim", requireUser(), async (c) => {
+  const { code } = await c.req.json<{ code: string }>();
+  const u = c.get("user");
+  const p = await claimOwner(c.env, code ?? "", { id: u.tg_id, first_name: u.first_name });
+  return p ? c.json({ ok: true, point: p }) : bad(c, "bad_invite", 404);
+});
+app.get("/owner/summary", requireUser(), async (c) => {
+  const r = await ownerSummary(c.env, c.get("user").tg_id, (await getFees(c.env)).pointOwnerBp);
+  return r ? c.json(r) : bad(c, "not_an_owner", 403);
+});
+app.put("/owner/payout", requireUser(), async (c) => {
+  const b = await c.req.json<{ method: string; details: Record<string, string> }>();
+  const r = cleanPayout(b.method, b.details ?? {});
+  if ("error" in r) return bad(c, r.error);
+  const res = await c.env.DB.prepare(`UPDATE points SET owner_payout_method = ?, owner_payout_details = ? WHERE owner_tg_id = ?`)
+    .bind(r.method, JSON.stringify(r.details), c.get("user").tg_id).run();
+  return res.meta.changes ? c.json({ ok: true, payout: maskPayout(r.method, JSON.stringify(r.details)) }) : bad(c, "not_an_owner", 403);
+});
+
 // ── Payout account: every supplier connects their own before selling ──
 app.put("/provider/payout", requireUser("provider", "admin"), async (c) => {
   const sid = await mySupplierId(c);
@@ -390,7 +420,8 @@ app.put("/admin/settings", requireUser("admin"), async (c) => {
 
 // Refrigerator / kiosk owners per pickup point.
 app.get("/admin/points", requireUser("admin"), async (c) => {
-  const { results } = await c.env.DB.prepare(`SELECT id, name, kind, cells, owner_name, owner_tg_id, owner_payout_method, owner_payout_details FROM points ORDER BY id`).all<Record<string, unknown>>();
+  await ensureRent(c.env);
+  const { results } = await c.env.DB.prepare(`SELECT id, name, kind, cells, owner_name, owner_tg_id, owner_payout_method, owner_payout_details, contract_type, contract_fee_bp, rent_monthly, contract_start, owner_invite IS NOT NULL AS invite_open FROM points ORDER BY id`).all<Record<string, unknown>>();
   return c.json(results.map(({ owner_payout_details, ...p }) => ({
     ...p, name: json(p.name as string, null), owner_payout: maskPayout(p.owner_payout_method as string | null, owner_payout_details as string | null),
   })));
@@ -404,6 +435,27 @@ app.put("/admin/points/:id/owner", requireUser("admin"), async (c) => {
     .bind(b.name.trim().slice(0, 120), b.tgId ?? null, r.method, JSON.stringify(r.details), c.req.param("id")).run();
   return res.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
 });
+
+// Owner contract per point: monthly rent, or % of sales (own rate or the default).
+app.put("/admin/points/:id/contract", requireUser("admin"), async (c) => {
+  const b = await c.req.json<{ type: "percent" | "rent"; feeBp?: number | null; rentMonthly?: number | null; start?: string | null }>();
+  if (!["percent", "rent"].includes(b.type)) return bad(c, "bad_contract");
+  if (b.type === "rent" && (!Number.isInteger(b.rentMonthly) || (b.rentMonthly as number) <= 0)) return bad(c, "bad_rent");
+  if (b.type === "percent" && b.feeBp != null && (!Number.isInteger(b.feeBp) || b.feeBp < 0 || b.feeBp > 3000)) return bad(c, "bad_fee");
+  if (b.start && !/^\d{4}-\d{2}-\d{2}$/.test(b.start)) return bad(c, "bad_date");
+  const r = await c.env.DB.prepare(`UPDATE points SET contract_type = ?, contract_fee_bp = ?, rent_monthly = ?, contract_start = ? WHERE id = ?`)
+    .bind(b.type, b.type === "percent" ? b.feeBp ?? null : null, b.type === "rent" ? b.rentMonthly : null, b.start ?? tashkentDay(), c.req.param("id")).run();
+  if (!r.meta.changes) return bad(c, "not_found", 404);
+  await ensureRent(c.env);
+  return c.json({ ok: true });
+});
+// One-time invite link: the owner opens it in Telegram and is linked to this refrigerator.
+app.post("/admin/points/:id/invite", requireUser("admin"), async (c) => {
+  const code = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
+  const r = await c.env.DB.prepare(`UPDATE points SET owner_invite = ? WHERE id = ?`).bind(code, c.req.param("id")).run();
+  return r.meta.changes ? c.json({ code, link: `https://t.me/${c.env.BOT_USERNAME}?start=own_${code}` }) : bad(c, "not_found", 404);
+});
+app.get("/admin/report", requireUser("admin"), async (c) => c.json(await platformMonthly(c.env)));
 
 // Refrigerator capacity and all upcoming bookings.
 app.put("/admin/points/:id/capacity", requireUser("admin"), async (c) => {
@@ -437,6 +489,18 @@ app.get("/admin/balances", requireUser("admin"), async (c) => {
      WHERE sp.status != 'cancelled'
      GROUP BY sp.party_type, sp.party_id ORDER BY sp.party_type, pending DESC`,
   ).all<Record<string, unknown>>();
+  // Rent contracts: add each point's rent months to its owner's balance.
+  await ensureRent(c.env);
+  const { results: rent } = await c.env.DB.prepare(
+    `SELECT r.point_id, SUM(CASE WHEN r.status = 'pending' THEN r.amount ELSE 0 END) AS pending, SUM(CASE WHEN r.status = 'paid_out' THEN r.amount ELSE 0 END) AS paid_out,
+       p.owner_name AS name, p.owner_payout_method AS payout_method, p.owner_payout_details AS payout_details, p.name AS point_name
+     FROM rent_payments r JOIN points p ON p.id = r.point_id GROUP BY r.point_id`,
+  ).all<Record<string, unknown>>();
+  for (const r of rent) {
+    const row = results.find((x) => x.party_type === "point_owner" && x.party_id === r.point_id);
+    if (row) { row.pending = (row.pending as number) + (r.pending as number); row.paid_out = (row.paid_out as number) + (r.paid_out as number); }
+    else results.push({ party_type: "point_owner", party_id: r.point_id, orders: 0, ...r });
+  }
   return c.json(results.map(({ payout_details, ...r }) => ({
     ...r, point_name: json(r.point_name as string, null), payout: maskPayout(r.payout_method as string | null, payout_details as string | null),
   })));
@@ -446,7 +510,12 @@ app.post("/admin/payouts/mark-paid", requireUser("admin"), async (c) => {
   if (!["supplier", "point_owner", "platform"].includes(partyType)) return bad(c, "bad_party");
   const r = await c.env.DB.prepare(`UPDATE order_splits SET status = 'paid_out', paid_out_at = datetime('now') WHERE party_type = ? AND party_id = ? AND status = 'pending'`)
     .bind(partyType, partyId).run();
-  return c.json({ ok: true, rows: r.meta.changes });
+  let rentRows = 0;
+  if (partyType === "point_owner") {
+    const rr = await c.env.DB.prepare(`UPDATE rent_payments SET status = 'paid_out', paid_out_at = datetime('now') WHERE point_id = ? AND status = 'pending'`).bind(partyId).run();
+    rentRows = rr.meta.changes;
+  }
+  return c.json({ ok: true, rows: r.meta.changes + rentRows });
 });
 
 /** One-time setup after deploy: point the bot's webhook at this Worker. */
@@ -455,10 +524,10 @@ app.post("/admin/setup-webhook", requireUser("admin"), async (c) => {
   const r = await tg(c.env, "setWebhook", { url, secret_token: c.env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query", "pre_checkout_query"] });
   // Command menu in the bot (Uzbek default, Russian for ru clients).
   await tg(c.env, "setMyCommands", { commands: [
-    { command: "start", description: "Bosh menyu" }, { command: "partner", description: "Hamkor ilovasi (qandolatchilar uchun)" }, { command: "help", description: "Yordam" },
+    { command: "start", description: "Bosh menyu" }, { command: "partner", description: "Hamkor ilovasi (qandolatchilar uchun)" }, { command: "owner", description: "Muzlatkich egasi kabineti" }, { command: "help", description: "Yordam" },
   ] });
   await tg(c.env, "setMyCommands", { language_code: "ru", commands: [
-    { command: "start", description: "Главное меню" }, { command: "partner", description: "Приложение партнёра (для кондитеров)" }, { command: "help", description: "Помощь" },
+    { command: "start", description: "Главное меню" }, { command: "partner", description: "Приложение партнёра (для кондитеров)" }, { command: "owner", description: "Кабинет владельца холодильника" }, { command: "help", description: "Помощь" },
   ] });
   return c.json({ ok: r !== null || c.env.TG_DRY_RUN === "1", url });
 });
@@ -471,4 +540,10 @@ app.post("/tg/webhook", async (c) => {
   return c.json({ ok: true });
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  // Daily (see wrangler.toml [triggers]): create this month's rent rows for rent contracts.
+  async scheduled(_event: ScheduledController, env: Env) {
+    await ensureRent(env);
+  },
+};

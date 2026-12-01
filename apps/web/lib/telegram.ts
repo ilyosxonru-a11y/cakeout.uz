@@ -30,7 +30,7 @@ export function tgUrl(target: TgTarget, start?: string): string {
 
 export const tgLive = (target: TgTarget) => (target === "miniapp" ? TG.bot.live : TG[target].live);
 
-export type TgUser = { id: number; first_name: string; last_name?: string; username?: string; photo_url?: string; role?: "customer" | "provider" | "admin" };
+export type TgUser = { id: number; first_name: string; last_name?: string; username?: string; photo_url?: string; role?: "customer" | "provider" | "admin"; owner?: boolean };
 
 type WebApp = {
   initData: string;
