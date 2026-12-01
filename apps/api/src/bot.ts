@@ -1,5 +1,7 @@
 // Telegram webhook: /start (+ deep links), Telegram Payments (Click / Payme / Uzum), supplier buttons.
 import type { Env } from "./env";
+import { paymentEvent } from "./payments";
+import { claimStaff } from "./staff";
 import { isAdminId } from "./env";
 import { onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
 import { esc, fmtSum, sendMessage, tg } from "./telegram";
@@ -70,6 +72,7 @@ export async function handleUpdate(env: Env, u: Update) {
     const o = await env.DB.prepare(`SELECT total, status, user_tg_id FROM orders WHERE id = ?`).bind(q.invoice_payload).first<{ total: number; status: string; user_tg_id: number }>();
     const ok = !!o && o.status === "awaiting_payment" && o.user_tg_id === q.from.id && q.currency === "UZS" && q.total_amount === o.total * 100;
     await tg(env, "answerPreCheckoutQuery", ok ? { pre_checkout_query_id: q.id, ok: true } : { pre_checkout_query_id: q.id, ok: false, error_message: L.checkoutFail[lang(q.from)] });
+    await paymentEvent(env, { orderId: o ? q.invoice_payload : null, provider: "telegram", type: ok ? "precheckout_ok" : "precheckout_declined", amount: Math.round(q.total_amount / 100), payload: { currency: q.currency, from: q.from.id, status: o?.status ?? "missing" } });
     return;
   }
 
@@ -109,7 +112,8 @@ export async function handleUpdate(env: Env, u: Update) {
 
   // ── Successful payment ──
   if (m.successful_payment) {
-    await onPaid(env, m.successful_payment.invoice_payload, m.successful_payment.telegram_payment_charge_id);
+    const sp = m.successful_payment;
+    await onPaid(env, sp.invoice_payload, sp.telegram_payment_charge_id, Math.round(sp.total_amount / 100));
     return;
   }
 
@@ -122,6 +126,15 @@ export async function handleUpdate(env: Env, u: Update) {
       if (!p) { await sendMessage(env, m.chat.id, L.ownerBad[lg]); return; }
       await sendMessage(env, m.chat.id, fill(L.ownerLinked[lg], { point: esc(p.name[lg] ?? p.name.uz ?? p.id) }), [[{ text: L.ownerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/owner/` } }]]);
       await tg(env, "setChatMenuButton", { chat_id: m.chat.id, menu_button: { type: "web_app", text: "🧊 Kabinet", web_app: { url: `${env.SITE_ORIGIN}/owner/` } } });
+      return;
+    }
+    const staff = payload.match(/^staff_([0-9a-f]{18})$/);
+    if (staff) {
+      await env.DB.prepare(`INSERT OR IGNORE INTO users (tg_id, first_name, username, lang) VALUES (?, ?, ?, ?)`).bind(m.from.id, m.from.first_name, m.from.username ?? null, lg).run();
+      const r = await claimStaff(env, m.from.id, staff[1]);
+      await sendMessage(env, m.chat.id, "error" in r ? (lg === "ru" ? "Приглашение недействительно или уже использовано." : "Taklif yaroqsiz yoki allaqachon ishlatilgan.")
+        : (lg === "ru" ? "✅ Вы добавлены как сотрудник кондитерской. Заказы и холодильники — в приложении партнёра." : "✅ Siz qandolatchining xodimi sifatida qo'shildingiz. Buyurtmalar va muzlatgichlar — hamkor ilovasida."),
+        "error" in r ? undefined : [[{ text: lg === "ru" ? "🧁 Приложение партнёра" : "🧁 Hamkor ilovasi", web_app: { url: `${env.SITE_ORIGIN}/partner/` } }]]);
       return;
     }
     const pay = payload.match(/^pay_([A-Z0-9]{8})$/);

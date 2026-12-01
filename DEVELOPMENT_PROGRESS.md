@@ -3,12 +3,13 @@
 Follows the master development instruction (phases 1–11). Updated at the end of every phase.
 
 ## Current phase
-**Phase 3 — Security and data model** (Cloudflare track, ADR-001). Phase 3a (security) done; **3b (data model) next**.
+**Phase 3 done** (3a security, 3b data model). **Next: Phase 4 — frontend on real data** (loading/error/empty states, API response validation; most pages already use the live API).
 
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
+| 3b — Data model | Migration 0013: `order_suborders`, `payments` + `payment_events` (dedup, duplicate callbacks logged), `audit_log` (automatic for /admin, /provider, /owner writes, masked; door opens), currency columns, `user_roles` (supplier staff, locker operator, courier) + super admin rules, staff invites (web + bot link), private `supplier_documents`; API for all of it; CORS fix for `Idempotency-Key`; docs `DATABASE.md`, ADR-006 | see git log (`Phase 3b: data model`) |
 | 3a — Security hardening | Migration 0012; rate limits (failed logins/IP, orders/user, wrong codes/fridge); pickup QR (128-bit) + PIN stored only as keyed hashes, single-use, 72 h expiry, re-issue; per-device door-reader keys bound to one fridge (global `LOCKER_KEY` removed); `Idempotency-Key` on order creation; website shows expiry + sends the key; bot messages use the PIN | see git log (`Phase 3a: security hardening`) |
 | 2 — Development foundation | Decision records, README/env refresh, root scripts, Biome lint, one-command e2e runner, CI on pull requests, staging (API + DB + website), staging test-login key | see git log (`Phase 2: development foundation`) |
 
@@ -26,10 +27,20 @@ Follows the master development instruction (phases 1–11). Updated at the end o
   changed `apps/api/src/{index,orders,sales,env}.ts`, `apps/api/scripts/{e2e-sales,run-e2e}.mjs`, `.dev.vars.example`,
   `apps/web/{lib/api.ts,lib/i18n.ts,app/cart/page.tsx,app/orders/page.tsx,app/pay/page.tsx,app/locker/page.tsx,components/QrTicket.tsx}`.
 
+- Phase 3b: added `apps/api/migrations/0013_data_model.sql`, `apps/api/src/{payments,audit,staff}.ts`,
+  `apps/api/scripts/e2e-datamodel.mjs`, `docs/DATABASE.md`; changed `apps/api/src/{index,orders,refunds,bot}.ts`,
+  `apps/api/scripts/run-e2e.mjs`, `docs/ARCHITECTURE_DECISIONS.md`.
+
 ## Environments created in Phase 2 (Cloudflare, free tier)
 - D1 `cakeout-staging` (EEUR), Worker `cakeout-api-staging` (own random secrets, `TG_DRY_RUN=1`, `DEMO_PAYMENTS=1`),
   Worker `cakeout-staging` (static website). Production untouched (API not redeployed in Phase 2).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
+
+## Tests (end of Phase 3b)
+- `npm run check`: type checks pass, lint 0 errors / 46 warnings, 31 unit tests pass.
+- `npm run test:e2e`: 11 suites, 307 checks pass (new `e2e-datamodel`: 32).
+- Staging (migration 0013): CORS allows `Idempotency-Key`; browser checkout → pay page → paid → QR "valid until … · single use".
+- Production NOT changed.
 
 ## Tests (end of Phase 3a)
 - `npm run check`: type checks pass, lint 0 errors / 46 warnings, 31 unit tests pass.
@@ -63,7 +74,7 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Phase 3b on branch `claude/phase-3b-data-model` (from `claude/phase-3-security`): migration 0013 — explicit
-supplier suborders, payments + payment_events tables (wired into demo pay and Telegram payments), audit_log (admin
-actions, refunds, payouts, door opens), currency column (UZS), roles SUPPLIER_STAFF / LOCKER_OPERATOR / COURIER /
-SUPER_ADMIN with supplier employee accounts, supplier verification documents. Then staging check, then Phase 4.
+Phase 4 on branch `claude/phase-4-frontend` (from `claude/phase-3b-data-model`): audit every page for loading /
+error / empty states, add light API response validation in `lib/api.ts`, supplier profile page, show "sold out" and
+availability consistently; keep design and the four languages. Screens for staff, roles, documents, audit and
+payments come in Phases 5 and 8. Ask the owner before merging phase branches to `main` / deploying production.

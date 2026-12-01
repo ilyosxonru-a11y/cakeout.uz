@@ -5,6 +5,7 @@ import { esc, fmtSum, sendMessage } from "./telegram";
 import { splitPart, type Fees } from "./money";
 import { checkLowStock } from "./lowstock";
 import { credentialFor } from "./security";
+import { recordPayment, type Provider } from "./payments";
 
 type L10n = { uz: string; ru: string; en: string };
 export type SupplierStatus = "accepted" | "ready" | "handed_over" | "rejected";
@@ -68,7 +69,12 @@ async function recordSplits(env: Env, orderId: string) {
   ]);
 }
 
-export async function onPaid(env: Env, orderId: string, chargeId: string) {
+export async function onPaid(env: Env, orderId: string, chargeId: string, paidAmount?: number) {
+  // Every successful charge is recorded once (provider + reference unique); repeats are logged as duplicates.
+  const ord = await env.DB.prepare(`SELECT total, pay_method FROM orders WHERE id = ?`).bind(orderId).first<{ total: number; pay_method: string }>();
+  if (!ord) return;
+  const provider: Provider = chargeId.startsWith("demo_") ? "demo" : (`telegram_${ord.pay_method}` as Provider);
+  await recordPayment(env, orderId, provider, chargeId, paidAmount ?? ord.total);
   const r = await env.DB.prepare(`UPDATE orders SET status = 'paid', tg_charge_id = ?, paid_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status = 'awaiting_payment'`)
     .bind(chargeId, orderId).run();
   if (!r.meta.changes) return; // already processed (Telegram can retry a webhook)
@@ -118,6 +124,9 @@ export async function setSupplierStatus(env: Env, orderId: string, supplierId: s
   if (!o || !["paid", "preparing", "ready"].includes(o.status)) return false;
   const r = await env.DB.prepare(`UPDATE order_items SET supplier_status = ? WHERE order_id = ? AND supplier_id = ?`).bind(status, orderId, supplierId).run();
   if (!r.meta.changes) return false;
+  const stamp = status === "accepted" ? "accepted_at" : status === "ready" ? "ready_at" : status === "rejected" ? "rejected_at" : null;
+  await env.DB.prepare(`UPDATE order_suborders SET status = ?, ${stamp ? `${stamp} = COALESCE(${stamp}, datetime('now')),` : ""} updated_at = datetime('now') WHERE order_id = ? AND supplier_id = ?`)
+    .bind(status, orderId, supplierId).run();
 
   const lang = pick(o.lang);
   if (status === "rejected") {

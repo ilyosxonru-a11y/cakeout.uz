@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const api = join(dirname(fileURLToPath(import.meta.url)), "..");
 const port = process.env.PORT ?? "8787";
 const base = `http://127.0.0.1:${port}`;
-const SUITES = ["e2e", "e2e-bookings", "e2e-owners", "e2e-review", "e2e-sales", "e2e-freshness", "e2e-refunds", "e2e-lowstock", "e2e-security", "e2e-pilot"];
+const SUITES = ["e2e", "e2e-bookings", "e2e-owners", "e2e-review", "e2e-sales", "e2e-freshness", "e2e-refunds", "e2e-lowstock", "e2e-security", "e2e-datamodel", "e2e-pilot"];
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 const run = (args) => spawnSync(npx, args, { cwd: api, stdio: "inherit", env: { ...process.env, CI: "1" } });
 

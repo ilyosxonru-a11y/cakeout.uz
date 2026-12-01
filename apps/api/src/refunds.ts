@@ -8,6 +8,7 @@ import { json } from "./env";
 import { splitPart, type Fees } from "./money";
 import { putBackStock, type Variant } from "./sales";
 import { esc, fmtSum, sendMessage } from "./telegram";
+import { applyRefundToPayment } from "./payments";
 
 type L10n = { uz?: string; ru?: string; en?: string };
 export type RefundLine = { productId: string; variant: Variant; qty: number };
@@ -101,10 +102,13 @@ export async function refundOrder(env: Env, orderId: string, req: RefundRequest,
   }
   for (const p of picked) stmts.push(env.DB.prepare(`UPDATE order_items SET refunded_qty = refunded_qty + ? WHERE order_id = ? AND product_id = ? AND variant = ?`)
     .bind(p.qty, orderId, p.item.product_id, p.item.variant));
+  for (const sid of suppliers) stmts.push(env.DB.prepare(`UPDATE order_suborders SET refunded_amount = refunded_amount + ?, updated_at = datetime('now') WHERE order_id = ? AND supplier_id = ?`)
+    .bind(picked.filter((p) => p.item.supplier_id === sid).reduce((a, p) => a + p.item.price * p.qty, 0), orderId, sid));
   const fully = items.every((i) => i.qty - i.refunded_qty === (picked.find((p) => p.item === i)?.qty ?? 0));
   const status = fully ? "refunded" : o.status;
   stmts.push(env.DB.prepare(`UPDATE orders SET refunded_amount = refunded_amount + ?, status = ?, updated_at = datetime('now') WHERE id = ?`).bind(amount, status, orderId));
   await env.DB.batch(stmts);
+  await applyRefundToPayment(env, orderId, amount, refundId);
 
   // Unpicked items that came from the fridge go back on sale.
   if (restock) for (const p of picked) if (p.item.reserved) await putBackStock(env, o.point_id, p.item.product_id, p.item.variant, p.qty);

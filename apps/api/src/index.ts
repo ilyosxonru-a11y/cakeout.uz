@@ -16,6 +16,8 @@ import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./fr
 import { cancelOrder, needsStock, openableStatuses, putBackStock, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
 import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, issueCredential, pruneRateLimits, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
 import { esc, sendMessage, tg } from "./telegram";
+import { audit, auditWrites } from "./audit";
+import { claimStaff } from "./staff";
 
 type Vars = { user: UserRow };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -23,10 +25,15 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 app.use("*", async (c, next) =>
   cors({
     origin: (o) => (o === c.env.SITE_ORIGIN || /^http:\/\/localhost(:\d+)?$/.test(o) ? o : c.env.SITE_ORIGIN),
-    allowHeaders: ["content-type", "authorization"],
+    allowHeaders: ["content-type", "authorization", "idempotency-key"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   })(c, next),
 );
+
+// Every write by admins, partners and fridge owners goes to the audit log (sensitive fields masked).
+app.use("/admin/*", auditWrites("admin"));
+app.use("/provider/*", auditWrites("supplier"));
+app.use("/owner/*", auditWrites("owner"));
 
 app.onError((err, c) => {
   console.error(err);
@@ -56,6 +63,24 @@ const requireUser = (...roles: UserRow["role"][]) =>
     c.set("user", u);
     await next();
   };
+
+/** Partner routes: the supplier's owner or staff (ownerOnly: money, products, settings, staff — owner only). */
+const requireSupplier = (ownerOnly = false) =>
+  async (c: Context<{ Bindings: Env; Variables: Vars }>, next: () => Promise<void>) => {
+    const u = await loadUser(c);
+    if (!u) return bad(c, "unauthorized", 401);
+    const a = await supplierAccess(c.env, u.tg_id);
+    if (!a) return bad(c, "not_a_supplier", 403);
+    if (ownerOnly && !a.owner) return bad(c, "owner_only", 403);
+    c.set("user", u);
+    await next();
+  };
+const isSuperAdmin = (env: Env, tgId: number) => isAdminId(env, tgId);
+/** Locker operators: for one fridge or all (point_id NULL). Admins count as operators everywhere. */
+async function canOperate(env: Env, u: UserRow, pointId: string) {
+  if (u.role === "admin") return true;
+  return !!(await env.DB.prepare(`SELECT 1 FROM user_roles WHERE tg_id = ? AND role = 'locker_operator' AND (point_id IS NULL OR point_id = ?)`).bind(u.tg_id, pointId).first());
+}
 
 async function upsertAndIssue(c: Context<{ Bindings: Env; Variables: Vars }>, u: TgUser) {
   const admin = isAdminId(c.env, u.id);
@@ -121,12 +146,19 @@ app.get("/me", requireUser(), async (c) => {
   const s = await c.env.DB.prepare(`SELECT * FROM suppliers WHERE owner_tg_id = ?`).bind(u.tg_id).first<Record<string, unknown>>();
   const owned = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM points WHERE owner_tg_id = ?`).bind(u.tg_id).first<{ n: number }>();
   const owner = owned?.n ? { points: owned.n } : null;
-  if (!s) return c.json({ user: u, supplier: null, owner });
+  const { results: roles } = await c.env.DB.prepare(`SELECT role, supplier_id, point_id FROM user_roles WHERE tg_id = ?`).bind(u.tg_id).all();
+  const extra = { roles, superAdmin: isSuperAdmin(c.env, u.tg_id) };
+  if (!s) {
+    const staff = await supplierAccess(c.env, u.tg_id);
+    const staffOf = staff ? await c.env.DB.prepare(`SELECT id, name FROM suppliers WHERE id = ?`).bind(staff.sid).first() : null;
+    return c.json({ user: u, supplier: null, owner, staffOf, ...extra });
+  }
   const { payout_details, ...rest } = s; // never send full account numbers back
   return c.json({
     user: u,
     supplier: { ...rest, regions: json(s.regions as string, []), payout: maskPayout(s.payout_method as string | null, payout_details as string | null), payout_ready: !!s.payout_method },
     owner,
+    ...extra,
   });
 });
 
@@ -174,7 +206,8 @@ async function createOrder(c: Context<{ Bindings: Env; Variables: Vars }>, u: Us
      WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL AND p.id IN (${ids.map(() => "?").join(",")})`,
   ).bind(...ids).all<SaleRow & { name: string; supplier_id: string; regions: string }>();
   const byId = new Map(prods.map((p) => [p.id, p]));
-  const lines = [];
+  type Line = (typeof items)[number] & { p: (typeof prods)[number]; unit: NonNullable<ReturnType<typeof unitOf>>; stock: boolean };
+  const lines: Line[] = [];
   for (const i of items) {
     const p = byId.get(i.productId);
     if (!p) return bad(c, `unknown_product:${i.productId}`);
@@ -203,6 +236,10 @@ async function createOrder(c: Context<{ Bindings: Env; Variables: Vars }>, u: Us
     ...lines.map((l) => c.env.DB.prepare(
       `INSERT INTO order_items (order_id, product_id, variant, supplier_id, qty, price, unit_weight_g, name, reserved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, l.productId, l.variant, l.p.supplier_id, l.qty, l.unit.price, l.unit.weightG, l.p.name, l.stock ? 1 : 0)),
+    // One suborder per supplier: its own part of the order, status and subtotal.
+    ...[...new Set(lines.map((l) => l.p.supplier_id))].map((sid) => c.env.DB.prepare(
+      `INSERT INTO order_suborders (order_id, supplier_id, subtotal) VALUES (?, ?, ?)`,
+    ).bind(id, sid, lines.filter((l) => l.p.supplier_id === sid).reduce((a, l) => a + l.unit.price * l.qty, 0))),
   ]);
   return c.json({ id, total, ...payLinks(c.env, id, body.payMethod) }, 201);
 }
@@ -267,7 +304,7 @@ app.get("/stock", async (c) => {
 });
 
 // ── Partner: load the refrigerator (set how many whole cakes / portions / grams are inside) ──
-app.get("/provider/stock", requireUser("provider", "admin"), async (c) => {
+app.get("/provider/stock", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(
@@ -276,7 +313,7 @@ app.get("/provider/stock", requireUser("provider", "admin"), async (c) => {
   return c.json(results);
 });
 
-app.put("/provider/stock", requireUser("provider", "admin"), async (c) => {
+app.put("/provider/stock", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const b = await c.req.json<{ pointId: string; productId: string; variant: Variant; qty: number; bestBefore?: string | null }>();
@@ -331,13 +368,13 @@ app.post("/admin/orders/:id/refund", requireUser("admin"), async (c) => {
 app.post("/admin/freshness/check", requireUser("admin"), async (c) => c.json(await checkFreshness(c.env)));
 
 // Partner: when to warn about low stock (whole items, portions, grams).
-app.get("/provider/low-stock", requireUser("provider", "admin"), async (c) => {
+app.get("/provider/low-stock", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const r = await c.env.DB.prepare(`SELECT low_whole AS whole, low_portion AS portion, low_kg_g AS kgG FROM suppliers WHERE id = ?`).bind(sid).first();
   return c.json(r);
 });
-app.put("/provider/low-stock", requireUser("provider", "admin"), async (c) => {
+app.put("/provider/low-stock", requireSupplier(true), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const l = cleanLimits(await c.req.json());
@@ -357,7 +394,8 @@ app.post("/locker/scan", async (c) => {
     if (devicePoint !== pointId) return bad(c, "wrong_device", 403);
   } else {
     const u = await loadUser(c);
-    if (!u || u.role !== "admin") return bad(c, "unauthorized", 401);
+    if (!u || !(await canOperate(c.env, u, pointId))) return bad(c, "unauthorized", 401);
+    c.set("user", u);
   }
   // Too many wrong codes at this fridge → lock the reader for a few minutes (stops PIN guessing).
   const failKey = `scan-fail:${pointId}`;
@@ -375,11 +413,133 @@ app.post("/locker/scan", async (c) => {
   if (o.status === "refunded") return c.json({ open: false, reason: "refunded" });
   if (!openableStatuses(c.env).includes(o.status)) return c.json({ open: false, reason: o.status === "awaiting_payment" ? "not_paid" : "not_ready" });
   if (!(await useCredential(c.env, o.id))) return c.json({ open: false, reason: "already_collected" }); // single use, even under races
+  await audit(c.env, devicePoint
+    ? { actorType: "device", actorId: c.req.header("x-device-id"), action: "door.open", entity: "order", entityId: o.id, details: { pointId } }
+    : { actorType: "user", actorId: c.get("user")?.tg_id, action: "door.open", entity: "order", entityId: o.id, details: { pointId, simulator: true } });
   await c.env.DB.prepare(`UPDATE orders SET status = 'picked_up', picked_up_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status != 'picked_up'`).bind(o.id).run();
   await c.env.DB.prepare(`UPDATE order_items SET supplier_status = 'handed_over' WHERE order_id = ? AND supplier_status != 'rejected'`).bind(o.id).run();
   const { results: items } = await c.env.DB.prepare(`SELECT product_id, variant, qty - refunded_qty AS qty, name, unit_weight_g FROM order_items WHERE order_id = ? AND qty > refunded_qty`).bind(o.id).all<Record<string, unknown>>();
   await sendMessage(c.env, o.user_tg_id, `🔓 Eshik ochildi — buyurtma #${o.id}. Yoqimli ishtaha! 🍰\nДверь открыта — заказ #${o.id}. Приятного аппетита!`);
   return c.json({ open: true, orderId: o.id, cell: o.cell, items: items.map((i) => ({ ...i, name: json(i.name as string, null) })) });
+});
+
+// ── Roles: admins, locker operators, couriers (SUPER_ADMIN = ADMIN_TG_IDS secret) ──
+const ROLE_NAMES = ["admin", "locker_operator", "courier"] as const;
+app.get("/admin/roles", requireUser("admin"), async (c) => {
+  const { results: admins } = await c.env.DB.prepare(`SELECT tg_id, first_name, username FROM users WHERE role = 'admin'`).all<{ tg_id: number; first_name: string; username: string | null }>();
+  const { results: roles } = await c.env.DB.prepare(
+    `SELECT r.tg_id, r.role, r.supplier_id, r.point_id, r.created_at, u.first_name, u.username FROM user_roles r JOIN users u ON u.tg_id = r.tg_id ORDER BY r.created_at DESC`,
+  ).all();
+  return c.json({ admins: admins.map((a) => ({ ...a, super: isSuperAdmin(c.env, a.tg_id) })), roles });
+});
+app.post("/admin/roles", requireUser("admin"), async (c) => {
+  const b = await c.req.json<{ tgId: number; role: (typeof ROLE_NAMES)[number]; pointId?: string | null }>();
+  if (!ROLE_NAMES.includes(b.role)) return bad(c, "bad_role");
+  if (b.role === "admin" && !isSuperAdmin(c.env, c.get("user").tg_id)) return bad(c, "super_admin_only", 403); // checked first: don't reveal who exists
+  if (!(await c.env.DB.prepare(`SELECT 1 FROM users WHERE tg_id = ?`).bind(b.tgId).first())) return bad(c, "user_not_found", 404); // they must sign in once first
+  if (b.role === "admin") {
+    await c.env.DB.prepare(`UPDATE users SET role = 'admin' WHERE tg_id = ?`).bind(b.tgId).run();
+    return c.json({ ok: true });
+  }
+  if (b.pointId && !(await c.env.DB.prepare(`SELECT 1 FROM points WHERE id = ?`).bind(b.pointId).first())) return bad(c, "bad_point");
+  const exists = await c.env.DB.prepare(`SELECT 1 FROM user_roles WHERE tg_id = ? AND role = ? AND point_id IS ?`).bind(b.tgId, b.role, b.pointId ?? null).first();
+  if (!exists) await c.env.DB.prepare(`INSERT INTO user_roles (tg_id, role, point_id, granted_by) VALUES (?, ?, ?, ?)`).bind(b.tgId, b.role, b.pointId ?? null, c.get("user").tg_id).run();
+  return c.json({ ok: true });
+});
+app.delete("/admin/roles", requireUser("admin"), async (c) => {
+  const b = await c.req.json<{ tgId: number; role: (typeof ROLE_NAMES)[number]; pointId?: string | null }>();
+  if (b.role === "admin") {
+    if (!isSuperAdmin(c.env, c.get("user").tg_id)) return bad(c, "super_admin_only", 403);
+    if (isSuperAdmin(c.env, b.tgId)) return bad(c, "cannot_demote_super_admin", 409);
+    await c.env.DB.prepare(`UPDATE users SET role = CASE WHEN EXISTS (SELECT 1 FROM suppliers WHERE owner_tg_id = ?) THEN 'provider' ELSE 'customer' END WHERE tg_id = ?`).bind(b.tgId, b.tgId).run();
+    return c.json({ ok: true });
+  }
+  await c.env.DB.prepare(`DELETE FROM user_roles WHERE tg_id = ? AND role = ? AND point_id IS ?`).bind(b.tgId, b.role, b.pointId ?? null).run();
+  return c.json({ ok: true });
+});
+
+// ── Supplier staff: the owner invites employees who can handle orders and stock (not money or products) ──
+app.post("/provider/staff/invites", requireSupplier(true), async (c) => {
+  const sid = (await mySupplierId(c))!;
+  const code = [...crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  await c.env.DB.prepare(`INSERT INTO staff_invites (code, supplier_id, created_by, expires_at) VALUES (?, ?, ?, datetime('now', '+7 days'))`).bind(code, sid, c.get("user").tg_id).run();
+  return c.json({ code, link: `https://t.me/${c.env.BOT_USERNAME}?start=staff_${code}` }, 201);
+});
+app.post("/staff/claim", requireUser(), async (c) => {
+  const r = await claimStaff(c.env, c.get("user").tg_id, (await c.req.json<{ code: string }>()).code ?? "");
+  if ("error" in r) return bad(c, r.error, r.error === "invite_invalid" ? 404 : 409);
+  await audit(c.env, { actorType: "user", actorId: c.get("user").tg_id, action: "staff.join", entity: "supplier", entityId: r.supplierId });
+  return c.json({ ok: true, supplierId: r.supplierId });
+});
+app.get("/provider/staff", requireSupplier(true), async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT r.tg_id, u.first_name, u.username, r.created_at FROM user_roles r JOIN users u ON u.tg_id = r.tg_id WHERE r.role = 'supplier_staff' AND r.supplier_id = ?`,
+  ).bind(await mySupplierId(c)).all();
+  return c.json(results);
+});
+app.delete("/provider/staff/:tgId", requireSupplier(true), async (c) => {
+  const r = await c.env.DB.prepare(`DELETE FROM user_roles WHERE role = 'supplier_staff' AND supplier_id = ? AND tg_id = ?`).bind(await mySupplierId(c), Number(c.req.param("tgId"))).run();
+  return r.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+
+// ── Supplier verification documents (private files: only the owner and admins can open them) ──
+const DOC_KINDS = ["license", "sanitary", "certificate", "id", "other"];
+const DOC_MAX_BYTES = 1_900_000; // D1 row limit is 2 MB
+app.post("/provider/documents", requireSupplier(true), async (c) => {
+  const kind = c.req.query("kind") ?? "";
+  if (!DOC_KINDS.includes(kind)) return bad(c, "bad_kind");
+  const mime = (c.req.header("content-type") ?? "").split(";")[0];
+  if (!["image/jpeg", "image/png", "image/webp", "application/pdf"].includes(mime)) return bad(c, "bad_file_type");
+  const buf = await c.req.arrayBuffer();
+  if (buf.byteLength < 500 || buf.byteLength > DOC_MAX_BYTES) return bad(c, "bad_file_size");
+  const id = `doc_${[...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  await c.env.DB.prepare(`INSERT INTO supplier_documents (id, supplier_id, kind, mime, bytes, data) VALUES (?, ?, ?, ?, ?, ?)`).bind(id, await mySupplierId(c), kind, mime, buf.byteLength, buf).run();
+  return c.json({ id, status: "pending" }, 201);
+});
+app.get("/provider/documents", requireSupplier(true), async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT id, kind, mime, bytes, status, note, uploaded_at, reviewed_at FROM supplier_documents WHERE supplier_id = ? ORDER BY uploaded_at DESC`).bind(await mySupplierId(c)).all();
+  return c.json(results);
+});
+app.get("/documents/:id/file", requireUser(), async (c) => {
+  const d = await c.env.DB.prepare(`SELECT supplier_id, mime, data FROM supplier_documents WHERE id = ?`).bind(c.req.param("id")).first<{ supplier_id: string; mime: string; data: ArrayBuffer | number[] }>();
+  if (!d) return bad(c, "not_found", 404);
+  const u = c.get("user");
+  const mine = (await supplierAccess(c.env, u.tg_id))?.owner && (await supplierAccess(c.env, u.tg_id))?.sid === d.supplier_id;
+  if (u.role !== "admin" && !mine) return bad(c, "not_found", 404); // don't reveal that it exists
+  const body = d.data instanceof ArrayBuffer ? d.data : new Uint8Array(d.data as number[]);
+  return new Response(body, { headers: { "content-type": d.mime, "cache-control": "private, no-store" } });
+});
+app.get("/admin/documents", requireUser("admin"), async (c) => {
+  const status = c.req.query("status");
+  const { results } = await c.env.DB.prepare(
+    `SELECT d.id, d.supplier_id, s.name AS supplier, d.kind, d.mime, d.bytes, d.status, d.note, d.uploaded_at, d.reviewed_at FROM supplier_documents d JOIN suppliers s ON s.id = d.supplier_id
+     ${status ? "WHERE d.status = ?" : ""} ORDER BY d.uploaded_at DESC LIMIT 200`,
+  ).bind(...(status ? [status] : [])).all();
+  return c.json(results);
+});
+app.post("/admin/documents/:id/:action{approve|reject}", requireUser("admin"), async (c) => {
+  const approve = c.req.param("action") === "approve";
+  const { note } = await c.req.json<{ note?: string }>().catch(() => ({ note: undefined }));
+  const r = await c.env.DB.prepare(`UPDATE supplier_documents SET status = ?, note = ?, reviewed_at = datetime('now') WHERE id = ?`)
+    .bind(approve ? "approved" : "rejected", approve ? null : (note ?? "").slice(0, 300) || null, c.req.param("id")).run();
+  return r.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+
+// ── Admin: audit log and payments ──
+app.get("/admin/audit", requireUser("admin"), async (c) => {
+  const entity = c.req.query("entity"), id = c.req.query("id");
+  const where = [entity ? "entity = ?" : "", id ? "entity_id = ?" : ""].filter(Boolean);
+  const { results } = await c.env.DB.prepare(`SELECT * FROM audit_log ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT 300`)
+    .bind(...[entity, id].filter((v): v is string => !!v)).all<Record<string, unknown>>();
+  return c.json(results.map((r) => ({ ...r, details: json(r.details as string, null) })));
+});
+app.get("/admin/payments", requireUser("admin"), async (c) => {
+  const order = c.req.query("order");
+  const [{ results: payments }, { results: events }] = await Promise.all([
+    c.env.DB.prepare(`SELECT * FROM payments ${order ? "WHERE order_id = ?" : ""} ORDER BY id DESC LIMIT 200`).bind(...(order ? [order] : [])).all(),
+    c.env.DB.prepare(`SELECT id, order_id, payment_id, provider, type, amount, created_at FROM payment_events ${order ? "WHERE order_id = ?" : ""} ORDER BY id DESC LIMIT 300`).bind(...(order ? [order] : [])).all(),
+  ]);
+  return c.json({ payments, events });
 });
 
 // ── Admin: door readers (one key per device) and pickup re-issue ──
@@ -424,14 +584,22 @@ app.post("/provider/apply", requireUser(), async (c) => {
   return c.json({ id, status: "pending" }, 201);
 });
 
+/** The supplier this user works for: as its owner, or as staff added by the owner. Approved suppliers only. */
+async function supplierAccess(env: Env, tgId: number): Promise<{ sid: string; owner: boolean } | null> {
+  const own = await env.DB.prepare(`SELECT id FROM suppliers WHERE owner_tg_id = ? AND status = 'approved'`).bind(tgId).first<{ id: string }>();
+  if (own) return { sid: own.id, owner: true };
+  const staff = await env.DB.prepare(
+    `SELECT r.supplier_id AS id FROM user_roles r JOIN suppliers s ON s.id = r.supplier_id WHERE r.tg_id = ? AND r.role = 'supplier_staff' AND s.status = 'approved' LIMIT 1`,
+  ).bind(tgId).first<{ id: string }>();
+  return staff ? { sid: staff.id, owner: false } : null;
+}
 async function mySupplierId(c: Context<{ Bindings: Env; Variables: Vars }>) {
-  const s = await c.env.DB.prepare(`SELECT id FROM suppliers WHERE owner_tg_id = ? AND status = 'approved'`).bind(c.get("user").tg_id).first<{ id: string }>();
-  return s?.id ?? null;
+  return (await supplierAccess(c.env, c.get("user").tg_id))?.sid ?? null;
 }
 
 
 // ── Partner overview: everything a supplier needs to check at a glance ──
-app.get("/provider/overview", requireUser("provider", "admin"), async (c) => {
+app.get("/provider/overview", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const db = c.env.DB;
@@ -459,7 +627,7 @@ async function myRegions(c: Context<{ Bindings: Env; Variables: Vars }>, sid: st
   return json<string[]>(s?.regions, []);
 }
 
-app.get("/provider/availability", requireUser("provider", "admin"), async (c) => {
+app.get("/provider/availability", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const regions = await myRegions(c, sid);
@@ -470,7 +638,7 @@ app.get("/provider/availability", requireUser("provider", "admin"), async (c) =>
   return c.json({ days, points: await availability(c.env, results.map((r) => r.id), days, sid) });
 });
 
-app.get("/provider/bookings", requireUser("provider", "admin"), async (c) => {
+app.get("/provider/bookings", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(
@@ -479,7 +647,7 @@ app.get("/provider/bookings", requireUser("provider", "admin"), async (c) => {
   return c.json(results);
 });
 
-app.post("/provider/bookings", requireUser("provider", "admin"), async (c) => {
+app.post("/provider/bookings", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const b = await c.req.json<{ pointId: string; day: string; cells: number; note?: string }>();
@@ -492,7 +660,7 @@ app.post("/provider/bookings", requireUser("provider", "admin"), async (c) => {
   return id ? c.json({ id }, 201) : bad(c, "not_enough_space", 409);
 });
 
-app.delete("/provider/bookings/:id", requireUser("provider", "admin"), async (c) => {
+app.delete("/provider/bookings/:id", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   // Bookings can be cancelled until the day before.
@@ -501,7 +669,7 @@ app.delete("/provider/bookings/:id", requireUser("provider", "admin"), async (c)
   return r.meta.changes ? c.json({ ok: true }) : bad(c, "cannot_cancel", 409);
 });
 
-app.get("/provider/monthly", requireUser("provider", "admin"), async (c) => {
+app.get("/provider/monthly", requireSupplier(true), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   return c.json(await supplierMonthly(c.env, sid));
@@ -528,7 +696,7 @@ app.put("/owner/payout", requireUser(), async (c) => {
 });
 
 // ── Payout account: every supplier connects their own before selling ──
-app.put("/provider/payout", requireUser("provider", "admin"), async (c) => {
+app.put("/provider/payout", requireSupplier(true), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const b = await c.req.json<{ method: string; details: Record<string, string> }>();
@@ -539,7 +707,7 @@ app.put("/provider/payout", requireUser("provider", "admin"), async (c) => {
   return c.json({ ok: true, payout: maskPayout(r.method, JSON.stringify(r.details)) });
 });
 
-app.get("/provider/earnings", requireUser("provider", "admin"), async (c) => {
+app.get("/provider/earnings", requireSupplier(true), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(
@@ -555,7 +723,7 @@ const productOut = (r: Record<string, unknown>) => ({
   sell_whole: !!r.sell_whole, sell_portion: !!r.sell_portion, sell_kg: !!r.sell_kg,
 });
 
-app.get("/provider/products", requireUser("provider", "admin"), async (c) => {
+app.get("/provider/products", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(`SELECT * FROM products WHERE supplier_id = ? ORDER BY created_at DESC`).bind(sid).all<Record<string, unknown>>();
@@ -563,7 +731,7 @@ app.get("/provider/products", requireUser("provider", "admin"), async (c) => {
 });
 
 // ── Photos: uploaded (already resized) by the Partner app, stored in D1, served publicly ──
-app.post("/provider/photos", requireUser("provider", "admin"), async (c) => {
+app.post("/provider/photos", requireSupplier(true), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const mime = (c.req.header("content-type") ?? "").split(";")[0];
@@ -591,7 +759,7 @@ async function ownPhotos(c: Context<{ Bindings: Env; Variables: Vars }>, sid: st
 }
 
 // New products always go to CakeOut for approval first; nothing is listed until approved.
-app.post("/provider/products", requireUser("provider", "admin"), async (c) => {
+app.post("/provider/products", requireSupplier(true), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const p = await c.req.json<Submission>();
@@ -612,7 +780,7 @@ app.post("/provider/products", requireUser("provider", "admin"), async (c) => {
 });
 
 // Price / stock / on-sale change instantly; changing what the product IS goes back to review.
-app.patch("/provider/products/:id", requireUser("provider", "admin"), async (c) => {
+app.patch("/provider/products/:id", requireSupplier(true), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const id = c.req.param("id")!;
@@ -646,7 +814,15 @@ app.patch("/provider/products/:id", requireUser("provider", "admin"), async (c) 
   return c.json({ ok: true, review_status: changed.length ? "pending" : cur.review_status });
 });
 
-app.get("/provider/orders", requireUser("provider", "admin"), async (c) => {
+// The supplier's suborders (its part of each paid order), newest first.
+app.get("/provider/suborders", requireSupplier(), async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT so.* FROM order_suborders so JOIN orders o ON o.id = so.order_id WHERE so.supplier_id = ? AND o.status != 'awaiting_payment' AND o.status != 'cancelled' ORDER BY so.created_at DESC LIMIT 200`,
+  ).bind(await mySupplierId(c)).all();
+  return c.json(results);
+});
+
+app.get("/provider/orders", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(
@@ -656,7 +832,7 @@ app.get("/provider/orders", requireUser("provider", "admin"), async (c) => {
   return c.json(results.map((r) => ({ ...r, name: json(r.name as string, null) })));
 });
 
-app.patch("/provider/orders/:id", requireUser("provider", "admin"), async (c) => {
+app.patch("/provider/orders/:id", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { status } = await c.req.json<{ status: SupplierStatus }>();

@@ -62,3 +62,23 @@ job needs one of the free slots, or staging's crons removed, or Workers Paid (�
 the TypeScript compiler. Pure style rules are off; rules that catch bugs are errors; React hook dependencies and
 accessibility hints are warnings (46 at the time of adoption) to work through over time. Formatting is not enforced,
 so existing files aren't rewritten.
+
+## ADR-006 — Roles, payments and audit without rebuilding tables (2 Dec 2026)
+
+**Decision.** Roles from the master instruction map as follows, without rebuilding the `users` table (live rows and
+foreign keys stay untouched):
+
+| Instruction role | How it's stored |
+|---|---|
+| CUSTOMER | `users.role = 'customer'` |
+| SUPPLIER_OWNER | `users.role = 'provider'` + `suppliers.owner_tg_id` |
+| SUPPLIER_STAFF | `user_roles` (`supplier_staff`, `supplier_id`) — invited by the owner; orders and stock only |
+| LOCKER_OPERATOR | `user_roles` (`locker_operator`, `point_id` or NULL = all fridges) |
+| COURIER | `user_roles` (`courier`, `point_id`) — permissions arrive with delivery runs |
+| ADMIN | `users.role = 'admin'` — granted by a super admin |
+| SUPER_ADMIN | Telegram ids in the `ADMIN_TG_IDS` secret — can't be demoted through the API |
+
+Payments: one `payments` row per successful charge (unique provider + reference) and every provider callback in
+`payment_events` (deduplicated), so repeated callbacks are visible and harmless. Audit: every write under `/admin`,
+`/provider` and `/owner` is logged automatically by middleware with sensitive fields masked; door openings are logged
+where they happen.
