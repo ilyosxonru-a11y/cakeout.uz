@@ -2,30 +2,30 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { categories, formatPrice, isAvailableAt, pointById, productById, readiness, supplierById } from "@/lib/data";
+import { categories, formatPrice, isAvailableAt, pointById, productById, readiness, supplierById, supplierHref } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { Photo } from "@/components/ProductCard";
 import { PointSelect } from "@/components/PointSelect";
 import { NutritionPanel } from "@/components/NutritionPanel";
 import { Icon } from "@/components/Icon";
 import { TelegramLogo, TgLink } from "@/components/Telegram";
-import { apiEnabled } from "@/lib/api";
 import { VariantPicker } from "@/components/VariantPicker";
+import { CatalogGate } from "@/components/CatalogGate";
 import { compositions } from "@/lib/composition";
 import { fmtWeight } from "@/lib/sale";
 
 export function ProductView({ id }: { id: string }) {
-  const { t, l, lang, pointId, catalogVersion } = useStore();
+  const { t, l, lang, pointId, catalogStatus } = useStore();
   const [shown, setShown] = useState(0);
   const found = productById(id);
   // While the live catalog loads (or for an unknown id) there's nothing to show yet.
   if (!found || !supplierById(found.supplier)) {
-    // Still loading the live catalog → wait; loaded (or demo mode) and still missing → say so.
-    const loading = apiEnabled && catalogVersion === 0;
+    // Still loading the live catalog → wait; server unreachable → error + retry; loaded and still missing → say so.
+    if (catalogStatus === "loading" || catalogStatus === "error") return <div className="container"><CatalogGate>{null}</CatalogGate></div>;
     return (
       <div className="container empty">
-        <p className="muted">{loading ? t("loading") : t("not_found")}</p>
-        {!loading && <Link href="/catalog/" className="btn">{t("to_catalog")}</Link>}
+        <p className="muted">{t("not_found")}</p>
+        <Link href="/catalog/" className="btn">{t("to_catalog")}</Link>
       </div>
     );
   }
@@ -67,7 +67,7 @@ export function ProductView({ id }: { id: string }) {
           <div className="supplier-row">
             <div className="supplier-avatar"><Icon name="chef" size={22} /></div>
             <div style={{ flex: 1 }}>
-              <b>{s.name}</b>
+              <Link href={supplierHref(s.id)}><b>{s.name}</b></Link>
               <span className="meta">{t("supplier")} · {s.orders} {t("orders")}</span>
             </div>
             <span className="meta" style={{ color: "var(--ink)", fontWeight: 700 }}>{s.rating > 0 ? <><Icon name="star" size={16} style={{ color: "var(--honey)", fill: "var(--honey)" }} />{s.rating}</> : t("ss_new")}</span>

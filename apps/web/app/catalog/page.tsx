@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { categories, productsForPoint } from "@/lib/data";
 import { useStore } from "@/lib/store";
+import { CatalogGate } from "@/components/CatalogGate";
 import { ProductCard } from "@/components/ProductCard";
 import { PointSelect } from "@/components/PointSelect";
 import { Icon } from "@/components/Icon";
@@ -31,6 +32,7 @@ export default function Catalog() {
           ))}
         </div>
       </div>
+      <CatalogGate>
       {list.length ? (
         <div className="grid">{list.map((p) => <ProductCard key={p.id} product={p} />)}</div>
       ) : (
@@ -39,6 +41,7 @@ export default function Catalog() {
           <p>{t("no_products")}</p>
         </div>
       )}
+      </CatalogGate>
     </div>
   );
 }

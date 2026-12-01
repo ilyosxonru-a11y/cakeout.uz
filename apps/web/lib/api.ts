@@ -62,8 +62,21 @@ type Catalog = {
  * Load the live catalog and swap it into the shared arrays the components already read from
  * (lib/data). The caller bumps a store version so React re-renders.
  */
+/** Light runtime check of the catalog response, so a broken or unexpected reply shows an error instead of a half-empty site. */
+export function validCatalog(c: unknown): c is Catalog {
+  const o = c as Partial<Catalog> | null;
+  const arr = (v: unknown) => Array.isArray(v);
+  const str = (v: unknown) => typeof v === "string" && v.length > 0;
+  const num = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  return !!o && arr(o.regions) && arr(o.points) && arr(o.suppliers) && arr(o.products)
+    && o.points!.every((p) => str(p.id) && str(p.region_id) && num(p.lat) && num(p.lng) && !!p.name?.uz)
+    && o.suppliers!.every((s) => str(s.id) && str(s.name) && arr(s.regions))
+    && o.products!.every((p) => str(p.id) && str(p.supplier_id) && Number.isInteger(p.price) && p.price > 0 && !!p.name?.uz);
+}
+
 export async function loadCatalog(): Promise<boolean> {
   const c = await api<Catalog>("/catalog");
+  if (!validCatalog(c)) throw new ApiError(502, "bad_catalog_response");
   const hueOf = (id: string) => [...id].reduce((a, ch) => (a + ch.charCodeAt(0)) % 360, 0);
   regions.splice(0, regions.length, ...c.regions);
   points.splice(0, points.length, ...c.points.map((p) => ({ id: p.id, region: p.region_id, kind: p.kind, name: p.name, address: p.address, lat: p.lat, lng: p.lng, hours: p.hours })));
@@ -82,6 +95,7 @@ export async function loadCatalog(): Promise<boolean> {
 /** What's left in every fridge right now. */
 export async function loadStock(): Promise<StockMap> {
   const rows = await api<{ point_id: string; product_id: string; variant: Variant; qty: number; best_before: string | null }[]>("/stock");
+  if (!Array.isArray(rows) || !rows.every((r) => typeof r.point_id === "string" && typeof r.product_id === "string" && Number.isInteger(r.qty))) throw new ApiError(502, "bad_stock_response");
   const out: StockMap = {};
   for (const k of Object.keys(freshUntil)) delete freshUntil[k];
   for (const r of rows) {

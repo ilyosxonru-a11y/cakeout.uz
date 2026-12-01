@@ -3,12 +3,13 @@
 Follows the master development instruction (phases 1–11). Updated at the end of every phase.
 
 ## Current phase
-**Phase 3 done** (3a security, 3b data model). **Next: Phase 4 — frontend on real data** (loading/error/empty states, API response validation; most pages already use the live API).
+**Phase 4 done.** **Next: Phase 5 — authentication and supplier management screens** (customer profile; partner app: staff, documents; admin: roles).
 
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
+| 4 — Frontend on real data | Live mode never shows the bundled sample catalog: loading skeleton, honest error + "Try again" (home, catalog, product, cart, points, supplier); catalog/stock responses validated before use; new supplier profile page `/supplier/?id=` linked from product pages and cards | see git log (`Phase 4: frontend on real data`) |
 | 3b — Data model | Migration 0013: `order_suborders`, `payments` + `payment_events` (dedup, duplicate callbacks logged), `audit_log` (automatic for /admin, /provider, /owner writes, masked; door opens), currency columns, `user_roles` (supplier staff, locker operator, courier) + super admin rules, staff invites (web + bot link), private `supplier_documents`; API for all of it; CORS fix for `Idempotency-Key`; docs `DATABASE.md`, ADR-006 | see git log (`Phase 3b: data model`) |
 | 3a — Security hardening | Migration 0012; rate limits (failed logins/IP, orders/user, wrong codes/fridge); pickup QR (128-bit) + PIN stored only as keyed hashes, single-use, 72 h expiry, re-issue; per-device door-reader keys bound to one fridge (global `LOCKER_KEY` removed); `Idempotency-Key` on order creation; website shows expiry + sends the key; bot messages use the PIN | see git log (`Phase 3a: security hardening`) |
 | 2 — Development foundation | Decision records, README/env refresh, root scripts, Biome lint, one-command e2e runner, CI on pull requests, staging (API + DB + website), staging test-login key | see git log (`Phase 2: development foundation`) |
@@ -31,10 +32,19 @@ Follows the master development instruction (phases 1–11). Updated at the end o
   `apps/api/scripts/e2e-datamodel.mjs`, `docs/DATABASE.md`; changed `apps/api/src/{index,orders,refunds,bot}.ts`,
   `apps/api/scripts/run-e2e.mjs`, `docs/ARCHITECTURE_DECISIONS.md`.
 
+- Phase 4: added `apps/web/components/CatalogGate.tsx`, `apps/web/app/supplier/page.tsx`; changed `apps/web/lib/{store.tsx,api.ts,data.ts,i18n.ts}`,
+  `apps/web/app/{page.tsx,catalog/page.tsx,cart/page.tsx,points/page.tsx,product/[id]/ProductView.tsx,globals.css}`, `apps/web/components/ProductCard.tsx`.
+
 ## Environments created in Phase 2 (Cloudflare, free tier)
 - D1 `cakeout-staging` (EEUR), Worker `cakeout-api-staging` (own random secrets, `TG_DRY_RUN=1`, `DEMO_PAYMENTS=1`),
   Worker `cakeout-staging` (static website). Production untouched (API not redeployed in Phase 2).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
+
+## Tests (end of Phase 4)
+- `npm run check`: 0 lint errors / 46 warnings, 31 unit tests; `npm run test:e2e`: 11 suites / 307 checks; demo build OK.
+- Browser (local): supplier page; API stopped → catalog shows error + "Try again" (no sample products); API back → retry loads.
+- Staging deployed (supplier page 200). Production NOT changed.
+- Known small gap: the pickup-point dropdown lists bundled points until the live catalog loads.
 
 ## Tests (end of Phase 3b)
 - `npm run check`: type checks pass, lint 0 errors / 46 warnings, 31 unit tests pass.
@@ -74,7 +84,7 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Phase 4 on branch `claude/phase-4-frontend` (from `claude/phase-3b-data-model`): audit every page for loading /
-error / empty states, add light API response validation in `lib/api.ts`, supplier profile page, show "sold out" and
-availability consistently; keep design and the four languages. Screens for staff, roles, documents, audit and
-payments come in Phases 5 and 8. Ask the owner before merging phase branches to `main` / deploying production.
+Phase 5 on branch `claude/phase-5-accounts` (from `claude/phase-4-frontend`): customer profile page (name, language,
+phone, order history link); Partner app "Team" tab (invite link, staff list, remove) and "Documents" tab (upload,
+status); staff see only Orders/Fridge tabs; admin "Roles" section (admins, locker operators, couriers) and documents
+review. Ask the owner before merging phase branches to `main` / deploying production.

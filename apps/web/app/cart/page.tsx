@@ -9,6 +9,7 @@ import { useStore } from "@/lib/store";
 import { Photo } from "@/components/ProductCard";
 import { PointSelect } from "@/components/PointSelect";
 import { Icon } from "@/components/Icon";
+import { CatalogGate } from "@/components/CatalogGate";
 import { SignIn, TelegramLogo } from "@/components/Telegram";
 import { api, apiEnabled, ApiError } from "@/lib/api";
 import { openTelegram, TG, tgUrl } from "@/lib/telegram";
@@ -18,7 +19,7 @@ const PAY = ["Click", "Payme", "Uzum"] as const;
 const DEMO_PAY = apiEnabled && !TG.payments.live;
 
 export default function CartPage() {
-  const { t, l, lang, cart, setQty, clear, pointId, user, showToast, stock, refreshStock } = useStore();
+  const { t, l, lang, cart, setQty, clear, pointId, user, showToast, stock, refreshStock, catalogStatus } = useStore();
   const router = useRouter();
   const [pay, setPay] = useState<(typeof PAY)[number]>("Click");
   const [phone, setPhone] = useState("+998 ");
@@ -80,6 +81,9 @@ export default function CartPage() {
       </div>
     );
   }
+
+  // Live mode: prices and products come from the server — don't show (or price) the cart until they've arrived.
+  if (catalogStatus === "loading" || catalogStatus === "error") return <div className="container"><CatalogGate>{null}</CatalogGate></div>;
 
   if (!lines.length) {
     return (

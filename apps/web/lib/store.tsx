@@ -31,6 +31,9 @@ type Store = {
   signOut: () => void;
   /** Bumped when the live catalog arrives, so everything re-renders. */
   catalogVersion: number;
+  /** demo = no API configured; loading / ready / error = live catalog state. */
+  catalogStatus: "demo" | "loading" | "ready" | "error";
+  retryCatalog: () => void;
   /** Stock left in each fridge (pieces; grams for kg). */
   stock: StockMap;
   refreshStock: () => void;
@@ -70,6 +73,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const [catalogVersion, setCatalogVersion] = useState(0);
+  const [catalogStatus, setCatalogStatus] = useState<Store["catalogStatus"]>(apiEnabled ? "loading" : "demo");
+  const fetchCatalog = () => {
+    setCatalogStatus("loading");
+    loadCatalog()
+      .then(() => { setCatalogVersion((v) => v + 1); setCatalogStatus("ready"); })
+      .catch((e) => { console.warn("catalog", e); setCatalogStatus("error"); });
+  };
   const [stock, setStock] = useState<StockMap>({});
   const refreshStock = () => {
     if (!apiEnabled) return setStock(demoStock());
@@ -84,9 +94,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [catalogVersion]);
 
   // Live catalog from the API (demo data stays if the API is off or unreachable).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load the catalog once on mount
   useEffect(() => {
     if (!apiEnabled) return;
-    loadCatalog().then(() => setCatalogVersion((v) => v + 1)).catch((e) => console.warn("catalog", e));
+    fetchCatalog();
   }, []);
 
   // Opened as the Telegram Mini App: sign in automatically with the Telegram account.
@@ -156,6 +167,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     signInWidget,
     signOut,
     catalogVersion,
+    catalogStatus,
+    retryCatalog: fetchCatalog,
     stock,
     refreshStock,
   };

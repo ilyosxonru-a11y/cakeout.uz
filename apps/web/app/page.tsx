@@ -6,12 +6,14 @@ import { useStore } from "@/lib/store";
 import { Photo, ProductCard } from "@/components/ProductCard";
 import { Icon, type IconName } from "@/components/Icon";
 import { MapHero } from "@/components/MapHero";
+import { CatalogGate } from "@/components/CatalogGate";
 import { TelegramHub } from "@/components/Telegram";
 
 const STEP_ICONS: IconName[] = ["pin", "cart", "ticket"];
 
 export default function Home() {
-  const { t, l, pointId } = useStore();
+  const { t, l, pointId, catalogStatus } = useStore();
+  const live = catalogStatus === "ready" || catalogStatus === "demo";
   const popular = productsForPoint(pointId).slice(0, 8);
   // Average over bakers that already have ratings (new partners start at 0).
   const rated = suppliers.filter((s) => s.rating > 0);
@@ -30,9 +32,9 @@ export default function Home() {
             <a href="#map" className="btn ghost"><Icon name="pin" size={18} /> {t("hero_cta")}</a>
           </div>
           <div className="stats">
-            <div className="stat"><b>{suppliers.length}+</b><span>{t("stat_bakers")}</span></div>
-            <div className="stat"><b>{points.length}</b><span>{t("stat_points")}</span></div>
-            <div className="stat"><b>{rating}</b><span>{t("stat_rating")}</span></div>
+            <div className="stat"><b>{live ? `${suppliers.length}+` : "…"}</b><span>{t("stat_bakers")}</span></div>
+            <div className="stat"><b>{live ? points.length : "…"}</b><span>{t("stat_points")}</span></div>
+            <div className="stat"><b>{live ? rating : "…"}</b><span>{t("stat_rating")}</span></div>
           </div>
         </div>
 
@@ -50,6 +52,7 @@ export default function Home() {
         </div>
       </div>
 
+      <CatalogGate rows={2}>
       <section id="map" className="map-section">
         <div className="section-head">
           <div>
@@ -115,6 +118,7 @@ export default function Home() {
           </div>
         </div>
       </section>
+      </CatalogGate>
     </div>
   );
 }

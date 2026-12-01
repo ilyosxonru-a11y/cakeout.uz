@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { formatPrice, isAvailableAt, photoUrl, productHref, readiness, supplierById, type Product } from "@/lib/data";
+import { formatPrice, isAvailableAt, photoUrl, productHref, readiness, supplierById, supplierHref, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { compositions, nutritionFor } from "@/lib/composition";
 import { Icon } from "./Icon";
@@ -45,7 +45,7 @@ export function ProductCard({ product }: { product: Product }) {
       </Link>
       <div className="card-body">
         <div className="card-supplier">
-          <span>{s.name}</span>
+          <Link href={supplierHref(s.id)}>{s.name}</Link>
           {s.rating > 0 ? <span className="rate"><Icon name="star" size={13} />{s.rating}</span> : <span className="rate">{t("ss_new")}</span>}
         </div>
         <Link href={href}><h3>{l(product.name)}</h3></Link>
