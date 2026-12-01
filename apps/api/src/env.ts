@@ -9,6 +9,10 @@ export type Env = {
   PAYMENT_TOKEN_CLICK?: string;
   PAYMENT_TOKEN_PAYME?: string;
   PAYMENT_TOKEN_UZUM?: string;
+  /** "1" = demo payments: the pay page approves instantly (until real Click/Payme are installed). */
+  DEMO_PAYMENTS?: string;
+  /** Shared key the refrigerators' QR readers send with each scan. */
+  LOCKER_KEY?: string;
   /** "1" in local dev: log Telegram API calls instead of sending them. */
   TG_DRY_RUN?: string;
 };

@@ -10,7 +10,7 @@ import { BrandMark } from "@/components/Header";
 import { Icon, type IconName } from "@/components/Icon";
 import { SignIn, TelegramLogo, TgLink } from "@/components/Telegram";
 import { PayoutForm } from "@/components/PayoutForm";
-import { ApplyForm, IncomingOrders, MenuEditor, PayoutTab, savePayout } from "@/components/PartnerDashboard";
+import { ApplyForm, FridgeStock, IncomingOrders, MenuEditor, PayoutTab, savePayout } from "@/components/PartnerDashboard";
 import type { Key } from "@/lib/i18n";
 
 type Tab = "home" | "orders" | "menu" | "book" | "account" | "help";
@@ -97,7 +97,7 @@ export default function PartnerApp() {
         ) : tab === "menu" ? (
           <MenuEditor />
         ) : tab === "book" ? (
-          <Bookings />
+          <><FridgeStock supplier={supplier} /><Bookings /></>
         ) : (
           <PayoutTab supplier={supplier} onChange={refresh} />
         )}

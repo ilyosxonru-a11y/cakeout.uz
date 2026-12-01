@@ -49,7 +49,7 @@ const notHere = await call("POST", "/orders", { pointId: "tsh-chilonzor", payMet
 ok(notHere.status === 400 && /not_at_point/.test(notHere.data.error), "can't order a product that isn't delivered to the point");
 const ord = await call("POST", "/orders", { pointId: "tsh-chilonzor", payMethod: "click", items: [{ productId: "medovik", qty: 1 }, { productId: "choco-cookie", qty: 2 }] }, cust.token);
 ok(ord.status === 201 && ord.data.total === 165000 + 2 * 45000, "order created with server-side total 255 000", JSON.stringify(ord.data));
-ok(/start=pay_[A-Z0-9]{8}$/.test(ord.data.payUrl), "order returns the bot payment deep link");
+ok(/start=pay_[A-Z0-9]{8}$/.test(ord.data.payUrl) || /\/pay\/\?order=[A-Z0-9]{8}&method=click$/.test(ord.data.payUrl), "order returns a payment link (bot invoice, or demo pay page)");
 const orderId = ord.data.id;
 
 // 4. Bot webhook + payment
@@ -59,7 +59,7 @@ ok((await hook({ pre_checkout_query: { id: "q1", from: from(2002), invoice_paylo
 await hook({ message: { chat: { id: 2002, type: "private" }, from: from(2002), successful_payment: { invoice_payload: orderId, total_amount: 25500000, currency: "UZS", telegram_payment_charge_id: "ch_1" } } });
 let mine = (await call("GET", "/orders", null, cust.token)).data;
 ok(mine[0].id === orderId && mine[0].status === "paid", "successful payment marks the order paid");
-ok(mine[0].pickup_code === null, "pickup code stays hidden until ready");
+ok(ord.data.demo ? !!mine[0].qr && !!mine[0].pickup_code : mine[0].pickup_code === null, ord.data.demo ? "demo mode: QR shown right after payment" : "pickup code stays hidden until ready");
 
 // 5. Partner onboarding
 const prov = await login(3003, "Dilnoza", "dilnoza_bakes");

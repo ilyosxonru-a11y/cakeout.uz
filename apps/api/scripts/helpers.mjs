@@ -10,7 +10,7 @@ export async function uploadPhoto(token) {
 export async function submitProduct(call, token, { name = "Test tort", price = 100000, category = "cakes" } = {}) {
   const ref = await uploadPhoto(token);
   return call("POST", "/provider/products", {
-    category, price, name: { uz: name }, description: { uz: "Mazali test torti, uch qavatli." }, weight: "1 kg", photos: [ref],
+    category, price, name: { uz: name }, description: { uz: "Mazali test torti, uch qavatli." }, weight: "1 kg", preorder: true, photos: [ref],
     composition: { ingredients: { uz: "Un, tuxum, shakar" }, allergens: ["gluten", "eggs"], weightG: 1000, portions: 8 },
   }, token);
 }

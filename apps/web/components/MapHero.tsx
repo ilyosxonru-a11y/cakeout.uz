@@ -6,6 +6,9 @@ import { useState } from "react";
 import { formatPrice, photoUrl, pointById, points, productHref, productsForPoint, readiness, regions } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { Icon } from "./Icon";
+import { StockNote } from "./VariantPicker";
+import { cartKey, fmtWeight, unitOf, unitsLeft, variantsOf } from "@/lib/sale";
+import { compositions } from "@/lib/composition";
 
 const PointsMap = dynamic(() => import("./PointsMap").then((m) => m.PointsMap), {
   ssr: false,
@@ -17,7 +20,7 @@ const PointsMap = dynamic(() => import("./PointsMap").then((m) => m.PointsMap), 
  * there the same panel floats over the map, so choosing a pin shows that point's options at once.
  */
 export function MapHero() {
-  const { t, l, lang, pointId, setPointId, add } = useStore();
+  const { t, l, lang, pointId, setPointId, add, stock } = useStore();
   const [region, setRegion] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
   const shown = points.filter((p) => !region || p.region === region);
@@ -42,6 +45,9 @@ export function MapHero() {
       <div className="mp-list">
         {items.map((p) => {
           const r = readiness(p);
+          const vs = variantsOf(p);
+          const one = vs.length === 1 ? vs[0] : null; // single way to buy → add right here
+          const w = compositions[p.id]?.weightG;
           return (
             <div className="mp-item" key={p.id}>
               <Link href={productHref(p.id)} className="mp-photo">
@@ -49,16 +55,24 @@ export function MapHero() {
               </Link>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Link href={productHref(p.id)}><b>{l(p.name)}</b></Link>
-                <span className="meta"><Icon name="clock" size={13} />{t(`ready_${r.key}`, { t: r.time })}</span>
-                <span className="mp-price">{formatPrice(p.price, lang)}</span>
+                <span className="meta"><Icon name="clock" size={13} />{t(`ready_${r.key}`, { t: r.time })}{w ? <> · <Icon name="scale" size={13} />{fmtWeight(w, lang)}</> : null}</span>
+                <span className="mp-price">{formatPrice(p.price, lang)}{unitOf(p, "portion") && <span className="meta"> · {t("v_portion")} {formatPrice(unitOf(p, "portion")!.price, lang)}</span>}</span>
+                <span className="mp-stock">
+                  {vs.map((v) => <StockNote key={v} p={p} v={v} labelled={vs.length > 1} />)}
+                </span>
               </div>
-              <button
-                className={`add ${added === p.id ? "done" : ""}`}
-                aria-label={`${t("add")}: ${l(p.name)}`}
-                onClick={() => { add(p.id); setAdded(p.id); setTimeout(() => setAdded(null), 1100); }}
-              >
-                <Icon name={added === p.id ? "check" : "plus"} size={18} />
-              </button>
+              {one ? (
+                <button
+                  className={`add ${added === p.id ? "done" : ""}`}
+                  disabled={unitsLeft(stock, point.id, p, one) <= 0}
+                  aria-label={`${t("add")}: ${l(p.name)}`}
+                  onClick={() => { add(cartKey(p.id, one), one === "kg" ? 5 : 1); setAdded(p.id); setTimeout(() => setAdded(null), 1100); }}
+                >
+                  <Icon name={added === p.id ? "check" : "plus"} size={18} />
+                </button>
+              ) : (
+                <Link href={productHref(p.id)} className="add" aria-label={`${t("how_buy")}: ${l(p.name)}`}><Icon name="arrow" size={18} /></Link>
+              )}
             </div>
           );
         })}

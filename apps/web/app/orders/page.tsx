@@ -10,8 +10,12 @@ import { openTelegram, TG } from "@/lib/telegram";
 import { Icon } from "@/components/Icon";
 import { SignIn, TelegramLogo } from "@/components/Telegram";
 import type { Key } from "@/lib/i18n";
+import { QrTicket } from "@/components/QrTicket";
+import { fmtWeight } from "@/lib/sale";
 
 const BOT = `https://t.me/${TG.bot.username}?start=pay_`;
+/** Until real merchant accounts are connected, unpaid orders are paid on our demo pay page. */
+const DEMO_PAY = !TG.payments.live;
 
 export default function OrdersPage() {
   const { t, l, lang, user } = useStore();
@@ -52,17 +56,26 @@ export default function OrdersPage() {
                 </div>
                 <div className="meta"><Icon name="pin" size={14} />{point ? l(point.name) : o.point_id} · {fmtStamp(o.created_at, lang)}</div>
                 <ul className="order-items">
-                  {o.items.map((i) => <li key={i.product_id}>{l(i.name)} × {i.qty}</li>)}
+                  {o.items.map((i) => (
+                    <li key={i.product_id + i.variant}>
+                      {l(i.name)} · {t(`v_${i.variant ?? "whole"}` as Key)} · {i.variant === "kg" ? fmtWeight(i.qty * 100, lang) : `${fmtWeight(i.unit_weight_g, lang)} × ${i.qty}`}
+                    </li>
+                  ))}
                 </ul>
                 <div className="order-foot">
                   <b>{formatPrice(o.total, lang)}</b>
-                  {o.status === "awaiting_payment" && (
+                  {o.status === "awaiting_payment" && (o.pay_method && DEMO_PAY ? (
+                    <Link href={`/pay/?order=${o.id}&method=${o.pay_method}`} className="btn small">{t("pay_now")}</Link>
+                  ) : (
                     <a href={BOT + o.id} className="btn tg small" onClick={(e) => { e.preventDefault(); openTelegram(BOT + o.id); }}>
                       <TelegramLogo size={16} /> {t("pay_again")}
                     </a>
-                  )}
+                  ))}
                 </div>
-                {o.pickup_code && (
+                {o.status === "picked_up" && o.picked_up_at && <div className="meta"><Icon name="check" size={14} />{t("collected_at", { t: fmtStamp(o.picked_up_at, lang) })}</div>}
+                {o.qr && o.status !== "picked_up" ? (
+                  <QrTicket qr={o.qr} code={o.pickup_code} point={point ? l(point.name) : o.point_id} cell={o.cell} />
+                ) : o.pickup_code && o.status !== "picked_up" && (
                   <div className="ticket order-ticket">
                     <div className="ticket-head"><span className="ok"><Icon name="check" size={15} /></span>{t("your_code")}</div>
                     <div className="ticket-code">{o.pickup_code.slice(0, 3)} {o.pickup_code.slice(3)}</div>

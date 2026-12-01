@@ -10,7 +10,28 @@ export const MAX_PHOTO_BYTES = 1_500_000; // the app resizes before upload; this
 
 type L = { uz?: string; ru?: string; en?: string };
 export type Composition = { ingredients: L; allergens: string[]; per100g?: { kcal: number; protein: number; fat: number; carbs: number } | null; weightG: number; portions: number };
-export type Submission = { category: string; name: L; description: L; price: number; weight?: string; preorder?: boolean; photos: string[]; composition: Composition; stock?: number | null; active?: boolean };
+export type Submission = { category: string; name: L; description: L; price: number; weight?: string; preorder?: boolean; photos: string[]; composition: Composition; stock?: number | null; active?: boolean } & SaleOptions;
+
+/** How a product is sold: whole, by ready-cut portion, and/or by weight (price per kg). Not reviewed. */
+export type SaleOptions = { sell_whole?: boolean; sell_portion?: boolean; portion_price?: number | null; sell_kg?: boolean; kg_price?: number | null };
+export const SALE_FIELDS = ["sell_whole", "sell_portion", "portion_price", "sell_kg", "kg_price"] as const;
+
+export function validateSale(p: SaleOptions & { composition?: Partial<Composition> }): string | null {
+  const whole = p.sell_whole ?? true;
+  if (!whole && !p.sell_portion && !p.sell_kg) return "no_sale_mode";
+  const price = (v: unknown) => Number.isInteger(v) && (v as number) > 0 && (v as number) <= 50_000_000;
+  if (p.sell_portion && (!price(p.portion_price) || (p.composition?.portions ?? 0) < 2)) return "bad_portion_price";
+  if (p.sell_kg && !price(p.kg_price)) return "bad_kg_price";
+  return null;
+}
+/** Sale options as DB columns (undefined = leave unchanged). */
+export const saleCols = (p: SaleOptions) => ({
+  sell_whole: p.sell_whole === undefined ? undefined : p.sell_whole ? 1 : 0,
+  sell_portion: p.sell_portion === undefined ? undefined : p.sell_portion ? 1 : 0,
+  portion_price: p.portion_price,
+  sell_kg: p.sell_kg === undefined ? undefined : p.sell_kg ? 1 : 0,
+  kg_price: p.kg_price,
+});
 
 const isPhotoRef = (s: unknown) => typeof s === "string" && /^ph_[a-z0-9]{16}$/.test(s);
 const num = (v: unknown, max: number) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max;
@@ -28,6 +49,8 @@ export function validateSubmission(p: Partial<Submission>): string | null {
   if (!Array.isArray(c.allergens) || !c.allergens.every((a) => (ALLERGENS as readonly string[]).includes(a))) return "bad_allergens";
   if (!Number.isInteger(c.weightG) || c.weightG <= 0 || c.weightG > 20_000) return "bad_weight";
   if (!Number.isInteger(c.portions) || c.portions < 1 || c.portions > 100) return "bad_portions";
+  const sale = validateSale(p);
+  if (sale) return sale;
   if (c.per100g && !(num(c.per100g.kcal, 1000) && num(c.per100g.protein, 100) && num(c.per100g.fat, 100) && num(c.per100g.carbs, 100))) return "bad_nutrition";
   return null;
 }

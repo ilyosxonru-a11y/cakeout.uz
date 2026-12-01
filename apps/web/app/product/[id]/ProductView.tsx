@@ -10,10 +10,12 @@ import { NutritionPanel } from "@/components/NutritionPanel";
 import { Icon } from "@/components/Icon";
 import { TelegramLogo, TgLink } from "@/components/Telegram";
 import { apiEnabled } from "@/lib/api";
+import { VariantPicker } from "@/components/VariantPicker";
+import { compositions } from "@/lib/composition";
+import { fmtWeight } from "@/lib/sale";
 
 export function ProductView({ id }: { id: string }) {
-  const { t, l, lang, add, pointId, catalogVersion } = useStore();
-  const [added, setAdded] = useState(false);
+  const { t, l, lang, pointId, catalogVersion } = useStore();
   const [shown, setShown] = useState(0);
   const found = productById(id);
   // While the live catalog loads (or for an unknown id) there's nothing to show yet.
@@ -33,7 +35,8 @@ export function ProductView({ id }: { id: string }) {
   const cat = categories.find((c) => c.id === p.category)!;
   const available = isAvailableAt(p, pointId);
   const point = pointId ? pointById(pointId) : undefined;
-  const weight = lang === "ru" || lang === "cy" ? p.weight.replace(/\bkg\b/, "кг").replace(/\bg\b/, "г") : p.weight;
+  const comp = compositions[p.id];
+  const weight = comp?.weightG ? fmtWeight(comp.weightG, lang) : lang === "ru" || lang === "cy" ? p.weight.replace(/\bkg\b/, "кг").replace(/\bg\b/, "г") : p.weight;
 
   return (
     <div className="container">
@@ -80,14 +83,7 @@ export function ProductView({ id }: { id: string }) {
           <div className="buy">
             <PointSelect />
             {!available && <div className="notice"><Icon name="pin" size={16} />{t("not_here")}</div>}
-            <button
-              className="btn block"
-              disabled={!available}
-              onClick={() => { add(p.id); setAdded(true); setTimeout(() => setAdded(false), 1200); }}
-            >
-              <Icon name={added ? "check" : "cart"} size={18} />
-              {added ? t("added") : `${t("add")} · ${formatPrice(p.price, lang)}`}
-            </button>
+            <VariantPicker key={p.id} p={p} available={available} />
           </div>
 
           <NutritionPanel productId={p.id} />

@@ -4,11 +4,12 @@ import { cors } from "hono/cors";
 import { readSession, safeEqual, signSession, verifyInitData, verifyLoginWidget, type TgUser } from "./auth";
 import { handleUpdate } from "./bot";
 import { isAdminId, json, newOrderId, newPickupCode, type Env, type UserRow } from "./env";
-import { getFees, setSupplierStatus, type SupplierStatus } from "./orders";
+import { getFees, onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
 import { cleanPayout, maskPayout, validFees } from "./money";
 import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
 import { claimOwner, ensureRent, ownerSummary, platformMonthly, supplierMonthly } from "./owners";
-import { decideReview, MAX_PHOTO_BYTES, notifyReview, REVIEWED_FIELDS, validateSubmission, type Submission } from "./review";
+import { decideReview, MAX_PHOTO_BYTES, notifyReview, REVIEWED_FIELDS, saleCols, validateSale, validateSubmission, type Submission } from "./review";
+import { cancelOrder, needsStock, openableStatuses, parseQr, putBackStock, qrPayload, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
 import { esc, sendMessage, tg } from "./telegram";
 
 type Vars = { user: UserRow };
@@ -116,44 +117,81 @@ app.get("/me", requireUser(), async (c) => {
 });
 
 // ── Customer orders ──
-type NewOrder = { pointId: string; payMethod: "click" | "payme" | "uzum"; phone?: string; items: { productId: string; qty: number }[] };
+type NewOrder = { pointId: string; payMethod: "click" | "payme" | "uzum"; phone?: string; items: { productId: string; variant?: Variant; qty: number }[] };
 
 app.post("/orders", requireUser(), async (c) => {
   const u = c.get("user");
   const body = await c.req.json<NewOrder>();
   if (!["click", "payme", "uzum"].includes(body.payMethod)) return bad(c, "bad_pay_method");
-  const items = (body.items ?? []).filter((i) => Number.isInteger(i.qty) && i.qty > 0 && i.qty <= 50);
+  const items = (body.items ?? []).map((i) => ({ ...i, variant: (i.variant ?? "whole") as Variant }))
+    .filter((i) => Number.isInteger(i.qty) && i.qty > 0 && i.qty <= 100 && VARIANTS.includes(i.variant));
   if (!items.length || items.length > 30) return bad(c, "empty_cart");
+  await releaseStale(c.env); // unpaid orders older than 30 min give their stock back
 
   const point = await c.env.DB.prepare(`SELECT id, region_id FROM points WHERE id = ? AND active = 1`).bind(body.pointId).first<{ id: string; region_id: string }>();
   if (!point) return bad(c, "bad_point");
 
-  // Prices and availability come from the database, never from the client.
-  const ids = items.map((i) => i.productId);
+  // Prices, weights and availability come from the database, never from the client.
+  const ids = [...new Set(items.map((i) => i.productId))];
   const { results: prods } = await c.env.DB.prepare(
-    `SELECT p.id, p.price, p.name, p.supplier_id, p.stock, s.regions FROM products p JOIN suppliers s ON s.id = p.supplier_id
+    `SELECT p.*, s.regions FROM products p JOIN suppliers s ON s.id = p.supplier_id
      WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL AND p.id IN (${ids.map(() => "?").join(",")})`,
-  ).bind(...ids).all<{ id: string; price: number; name: string; supplier_id: string; stock: number | null; regions: string }>();
+  ).bind(...ids).all<SaleRow & { name: string; supplier_id: string; regions: string }>();
   const byId = new Map(prods.map((p) => [p.id, p]));
+  const lines = [];
   for (const i of items) {
     const p = byId.get(i.productId);
     if (!p) return bad(c, `unknown_product:${i.productId}`);
     if (!json<string[]>(p.regions, []).includes(point.region_id)) return bad(c, `not_at_point:${i.productId}`);
-    if (p.stock !== null && p.stock < i.qty) return bad(c, `out_of_stock:${i.productId}`, 409);
+    const unit = unitOf(p, i.variant);
+    if (!unit) return bad(c, `variant_not_sold:${i.productId}:${i.variant}`);
+    lines.push({ ...i, p, unit, stock: needsStock(p, i.variant) });
+  }
+
+  // Reserve refrigerator stock line by line; undo everything if any line is short.
+  const taken: typeof lines = [];
+  for (const l of lines) {
+    if (!l.stock) continue;
+    if (!(await takeStock(c.env, point.id, l.productId, l.variant, l.qty))) {
+      for (const t of taken) await putBackStock(c.env, point.id, t.productId, t.variant, t.qty);
+      return bad(c, `out_of_stock:${l.productId}:${l.variant}`, 409);
+    }
+    taken.push(l);
   }
 
   const id = newOrderId();
-  const total = items.reduce((a, i) => a + byId.get(i.productId)!.price * i.qty, 0);
+  const total = lines.reduce((a, l) => a + l.unit.price * l.qty, 0);
   await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO orders (id, user_tg_id, point_id, pay_method, total, pickup_code, phone) VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .bind(id, u.tg_id, point.id, body.payMethod, total, newPickupCode(), body.phone ?? null),
-    ...items.map((i) => {
-      const p = byId.get(i.productId)!;
-      return c.env.DB.prepare(`INSERT INTO order_items (order_id, product_id, supplier_id, qty, price, name) VALUES (?, ?, ?, ?, ?, ?)`)
-        .bind(id, p.id, p.supplier_id, i.qty, p.price, p.name);
-    }),
+    ...lines.map((l) => c.env.DB.prepare(
+      `INSERT INTO order_items (order_id, product_id, variant, supplier_id, qty, price, unit_weight_g, name, reserved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, l.productId, l.variant, l.p.supplier_id, l.qty, l.unit.price, l.unit.weightG, l.p.name, l.stock ? 1 : 0)),
   ]);
-  return c.json({ id, total, payUrl: `https://t.me/${c.env.BOT_USERNAME}?start=pay_${id}` }, 201);
+  const demo = c.env.DEMO_PAYMENTS === "1";
+  return c.json({
+    id, total, demo,
+    payUrl: demo ? `${c.env.SITE_ORIGIN}/pay/?order=${id}&method=${body.payMethod}` : `https://t.me/${c.env.BOT_USERNAME}?start=pay_${id}`,
+  }, 201);
+});
+
+app.post("/orders/:id/cancel", requireUser(), async (c) => {
+  const o = await c.env.DB.prepare(`SELECT user_tg_id FROM orders WHERE id = ?`).bind(c.req.param("id")).first<{ user_tg_id: number }>();
+  if (!o || o.user_tg_id !== c.get("user").tg_id) return bad(c, "not_found", 404);
+  return (await cancelOrder(c.env, c.req.param("id")!)) ? c.json({ ok: true }) : bad(c, "cannot_cancel", 409);
+});
+
+// Demo payment (DEMO_PAYMENTS=1 only): the pay page's button approves the order instantly,
+// running the same steps as a real Telegram payment (splits, supplier + customer messages).
+app.post("/orders/:id/demo-pay", requireUser(), async (c) => {
+  if (c.env.DEMO_PAYMENTS !== "1") return bad(c, "demo_payments_off", 403);
+  const id = c.req.param("id")!;
+  const o = await c.env.DB.prepare(`SELECT user_tg_id, status, pickup_code FROM orders WHERE id = ?`).bind(id).first<{ user_tg_id: number; status: string; pickup_code: string }>();
+  if (!o || o.user_tg_id !== c.get("user").tg_id) return bad(c, "not_found", 404);
+  if (o.status !== "awaiting_payment") return bad(c, "not_awaiting_payment", 409);
+  await c.env.DB.prepare(`UPDATE orders SET demo_paid = 1 WHERE id = ?`).bind(id).run();
+  await onPaid(c.env, id, `demo_${id}`);
+  return c.json({ ok: true, qr: await qrPayload(c.env, id, o.pickup_code) });
 });
 
 app.get("/orders", requireUser(), async (c) => {
@@ -162,12 +200,92 @@ app.get("/orders", requireUser(), async (c) => {
   const { results: items } = await c.env.DB.prepare(
     `SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.user_tg_id = ?`,
   ).bind(u.tg_id).all<Record<string, unknown>>();
-  // The pickup code is only revealed once the order is ready.
-  return c.json(orders.map((o) => ({
-    ...o,
-    pickup_code: o.status === "ready" || o.status === "picked_up" ? o.pickup_code : null,
-    items: items.filter((i) => i.order_id === o.id).map((i) => ({ ...i, name: json(i.name as string, null) })),
+  const openable = openableStatuses(c.env);
+  // The pickup code / QR is only revealed once it can actually open the refrigerator.
+  return c.json(await Promise.all(orders.map(async (o) => {
+    const show = openable.includes(o.status as string);
+    return {
+      ...o,
+      pickup_code: show ? o.pickup_code : null,
+      qr: show ? await qrPayload(c.env, o.id as string, o.pickup_code as string) : null,
+      items: items.filter((i) => i.order_id === o.id).map((i) => ({ ...i, name: json(i.name as string, null) })),
+    };
   })));
+});
+
+// ── Refrigerator stock: what customers see is left in each fridge ──
+app.get("/stock", async (c) => {
+  await releaseStale(c.env);
+  const point = c.req.query("point");
+  const { results } = await c.env.DB.prepare(
+    point ? `SELECT point_id, product_id, variant, qty FROM point_stock WHERE point_id = ? AND qty > 0` : `SELECT point_id, product_id, variant, qty FROM point_stock WHERE qty > 0`,
+  ).bind(...(point ? [point] : [])).all();
+  c.header("cache-control", "no-store");
+  return c.json(results);
+});
+
+// ── Partner: load the refrigerator (set how many whole cakes / portions / grams are inside) ──
+app.get("/provider/stock", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const { results } = await c.env.DB.prepare(
+    `SELECT st.point_id, st.product_id, st.variant, st.qty, st.updated_at FROM point_stock st JOIN products p ON p.id = st.product_id WHERE p.supplier_id = ? ORDER BY st.point_id`,
+  ).bind(sid).all();
+  return c.json(results);
+});
+
+app.put("/provider/stock", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const b = await c.req.json<{ pointId: string; productId: string; variant: Variant; qty: number }>();
+  if (!VARIANTS.includes(b.variant) || !Number.isInteger(b.qty) || b.qty < 0 || b.qty > (b.variant === "kg" ? 200_000 : 500)) return bad(c, "bad_qty");
+  const p = await c.env.DB.prepare(`SELECT p.*, s.regions FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.id = ? AND p.supplier_id = ?`)
+    .bind(b.productId, sid).first<SaleRow & { review_status: string; regions: string }>();
+  if (!p) return bad(c, "not_found", 404);
+  if (p.review_status !== "approved") return bad(c, "not_approved", 409); // nothing goes in the fridge before approval
+  if (!unitOf(p, b.variant)) return bad(c, "variant_not_sold");
+  const pt = await c.env.DB.prepare(`SELECT region_id FROM points WHERE id = ? AND active = 1`).bind(b.pointId).first<{ region_id: string }>();
+  if (!pt || !json<string[]>(p.regions, []).includes(pt.region_id)) return bad(c, "bad_point");
+  // qty: pieces for whole/portion, grams for kg
+  await c.env.DB.prepare(
+    `INSERT INTO point_stock (point_id, product_id, variant, qty) VALUES (?, ?, ?, ?)
+     ON CONFLICT(point_id, product_id, variant) DO UPDATE SET qty = excluded.qty, updated_at = datetime('now')`,
+  ).bind(b.pointId, b.productId, b.variant, b.qty).run();
+  return c.json({ ok: true });
+});
+
+// ── Refrigerator QR reader: open the door for a valid, paid, not-yet-collected order ──
+app.post("/locker/scan", async (c) => {
+  // Real readers send LOCKER_KEY; admins can use the simulator page with their session.
+  const key = c.req.header("x-locker-key");
+  const fromDevice = !!c.env.LOCKER_KEY && !!key && safeEqual(key, c.env.LOCKER_KEY);
+  if (!fromDevice) {
+    const u = await loadUser(c);
+    if (!u || u.role !== "admin") return bad(c, "unauthorized", 401);
+  }
+  const { pointId, code } = await c.req.json<{ pointId: string; code: string }>();
+  let q = await parseQr(c.env, code ?? "");
+  // Keypad fallback: the 6-digit backup code, valid only at this fridge for a paid, uncollected order.
+  if (!q && /^\d{6}$/.test((code ?? "").replace(/\s/g, ""))) {
+    const st = openableStatuses(c.env);
+    const hit = await c.env.DB.prepare(
+      `SELECT id, pickup_code FROM orders WHERE point_id = ? AND pickup_code = ? AND status IN (${st.map(() => "?").join(",")}) ORDER BY created_at DESC LIMIT 1`,
+    ).bind(pointId, code.replace(/\s/g, ""), ...st).first<{ id: string; pickup_code: string }>();
+    if (hit) q = { orderId: hit.id, code: hit.pickup_code };
+  }
+  if (!q) return c.json({ open: false, reason: "invalid_qr" });
+  const o = await c.env.DB.prepare(`SELECT id, point_id, status, user_tg_id, cell FROM orders WHERE id = ? AND pickup_code = ?`).bind(q.orderId, q.code)
+    .first<{ id: string; point_id: string; status: string; user_tg_id: number; cell: string | null }>();
+  if (!o) return c.json({ open: false, reason: "unknown_order" });
+  if (o.point_id !== pointId) return c.json({ open: false, reason: "wrong_refrigerator", pointId: o.point_id });
+  if (o.status === "picked_up") return c.json({ open: false, reason: "already_collected" });
+  if (!openableStatuses(c.env).includes(o.status)) return c.json({ open: false, reason: o.status === "awaiting_payment" ? "not_paid" : "not_ready" });
+  const r = await c.env.DB.prepare(`UPDATE orders SET status = 'picked_up', picked_up_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status != 'picked_up'`).bind(o.id).run();
+  if (!r.meta.changes) return c.json({ open: false, reason: "already_collected" });
+  await c.env.DB.prepare(`UPDATE order_items SET supplier_status = 'handed_over' WHERE order_id = ? AND supplier_status != 'rejected'`).bind(o.id).run();
+  const { results: items } = await c.env.DB.prepare(`SELECT product_id, variant, qty, name, unit_weight_g FROM order_items WHERE order_id = ?`).bind(o.id).all<Record<string, unknown>>();
+  await sendMessage(c.env, o.user_tg_id, `🔓 Eshik ochildi — buyurtma #${o.id}. Yoqimli ishtaha! 🍰\nДверь открыта — заказ #${o.id}. Приятного аппетита!`);
+  return c.json({ open: true, orderId: o.id, cell: o.cell, items: items.map((i) => ({ ...i, name: json(i.name as string, null) })) });
 });
 
 // ── Partners (providers) ──
@@ -316,6 +434,7 @@ app.get("/provider/earnings", requireUser("provider", "admin"), async (c) => {
 const productOut = (r: Record<string, unknown>) => ({
   ...r, name: json(r.name as string, null), description: json(r.description as string, null), composition: json(r.composition as string, null),
   photos: json<string[]>(r.photos as string, []), preorder: !!r.preorder, active: !!r.active,
+  sell_whole: !!r.sell_whole, sell_portion: !!r.sell_portion, sell_kg: !!r.sell_kg,
 });
 
 app.get("/provider/products", requireUser("provider", "admin"), async (c) => {
@@ -367,6 +486,9 @@ app.post("/provider/products", requireUser("provider", "admin"), async (c) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))`,
   ).bind(id, sid, p.category, JSON.stringify(p.name), JSON.stringify(p.description), p.price, p.weight ?? "", p.preorder ? 1 : 0,
     p.photos[0], JSON.stringify(p.photos), JSON.stringify(p.composition), p.stock ?? null, p.active === false ? 0 : 1).run();
+  const sc = saleCols({ sell_whole: p.sell_whole ?? true, sell_portion: !!p.sell_portion, portion_price: p.portion_price ?? null, sell_kg: !!p.sell_kg, kg_price: p.kg_price ?? null });
+  await c.env.DB.prepare(`UPDATE products SET sell_whole = ?, sell_portion = ?, portion_price = ?, sell_kg = ?, kg_price = ? WHERE id = ?`)
+    .bind(sc.sell_whole, sc.sell_portion, sc.portion_price, sc.sell_kg, sc.kg_price, id).run();
   await notifyReview(c.env, id, new URL(c.req.url).origin, false);
   return c.json({ id, review_status: "pending" }, 201);
 });
@@ -386,6 +508,8 @@ app.patch("/provider/products/:id", requireUser("provider", "admin"), async (c) 
     const err = validateSubmission(merged);
     if (err) return bad(c, err);
   }
+  const saleErr = validateSale(merged);
+  if (saleErr) return bad(c, saleErr);
   if (p.photos && !(await ownPhotos(c, sid, p.photos))) return bad(c, "bad_photos");
   if (p.stock !== undefined && p.stock !== null && (!Number.isInteger(p.stock) || p.stock < 0)) return bad(c, "bad_stock");
   const cols: Record<string, unknown> = {
@@ -393,6 +517,7 @@ app.patch("/provider/products/:id", requireUser("provider", "admin"), async (c) 
     price: p.price, weight: p.weight, preorder: p.preorder === undefined ? undefined : p.preorder ? 1 : 0,
     photos: p.photos && JSON.stringify(p.photos), photo: p.photos?.[0],
     composition: p.composition === undefined ? undefined : JSON.stringify(p.composition), stock: p.stock, active: p.active === undefined ? undefined : p.active ? 1 : 0,
+    ...saleCols(p),
   };
   if (changed.length) Object.assign(cols, { review_status: "pending", review_note: null });
   const set = Object.entries(cols).filter(([, v]) => v !== undefined);
@@ -407,7 +532,7 @@ app.get("/provider/orders", requireUser("provider", "admin"), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(
-    `SELECT o.id, o.status, o.created_at, o.point_id, i.product_id, i.qty, i.price, i.name, i.supplier_status FROM order_items i
+    `SELECT o.id, o.status, o.created_at, o.point_id, i.product_id, i.variant, i.qty, i.price, i.unit_weight_g, i.name, i.supplier_status FROM order_items i
      JOIN orders o ON o.id = i.order_id WHERE i.supplier_id = ? AND o.status != 'awaiting_payment' ORDER BY o.created_at DESC LIMIT 200`,
   ).bind(sid).all<Record<string, unknown>>();
   return c.json(results.map((r) => ({ ...r, name: json(r.name as string, null) })));

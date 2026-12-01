@@ -5,9 +5,10 @@ import { LANGS, type Lang, type L10n } from "./data";
 import { translate, type Key } from "./i18n";
 import { toCyrillic } from "./translit";
 import { miniAppUser, type TgUser } from "./telegram";
-import { api, apiEnabled, loadCatalog, setToken, type ApiUser } from "./api";
+import { api, apiEnabled, loadCatalog, loadStock, setToken, type ApiUser } from "./api";
+import { demoStock, parseKey, type StockMap } from "./sale";
 
-type Cart = Record<string, number>; // productId -> qty
+type Cart = Record<string, number>; // cart key ("id", "id|portion", "id|kg") -> qty (kg: 100 g units)
 
 type Store = {
   lang: Lang;
@@ -17,7 +18,7 @@ type Store = {
   pointId: string | null;
   setPointId: (id: string | null) => void;
   cart: Cart;
-  add: (id: string) => void;
+  add: (key: string, n?: number) => void;
   setQty: (id: string, qty: number) => void;
   clear: () => void;
   count: number;
@@ -30,6 +31,9 @@ type Store = {
   signOut: () => void;
   /** Bumped when the live catalog arrives, so everything re-renders. */
   catalogVersion: number;
+  /** Stock left in each fridge (pieces; grams for kg). */
+  stock: StockMap;
+  refreshStock: () => void;
 };
 
 export const fromApiUser = (u: ApiUser): TgUser => ({
@@ -66,6 +70,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const [catalogVersion, setCatalogVersion] = useState(0);
+  const [stock, setStock] = useState<StockMap>({});
+  const refreshStock = () => {
+    if (!apiEnabled) return setStock(demoStock());
+    loadStock().then(setStock).catch((e) => console.warn("stock", e));
+  };
+  // Fridge stock: on load, then every minute so "portions left" stays honest.
+  useEffect(() => {
+    refreshStock();
+    const timer = setInterval(refreshStock, 60000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalogVersion]);
 
   // Live catalog from the API (demo data stays if the API is off or unreachable).
   useEffect(() => {
@@ -128,10 +144,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     pointId,
     setPointId,
     cart,
-    add: (id) => update(id, (q) => q + 1),
+    add: (key, n = 1) => update(key, (q) => q + n),
     setQty,
     clear: () => setCart({}),
-    count: Object.values(cart).reduce((a, b) => a + b, 0),
+    // A by-weight line counts as one item, whatever its grams.
+    count: Object.entries(cart).reduce((a, [k, q]) => a + (parseKey(k).variant === "kg" ? 1 : q), 0),
     user,
     setUser,
     toast,
@@ -139,6 +156,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     signInWidget,
     signOut,
     catalogVersion,
+    stock,
+    refreshStock,
   };
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;

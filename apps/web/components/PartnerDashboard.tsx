@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { categories, formatPrice, photoUrl, pointById, regions } from "@/lib/data";
+import { categories, formatPrice, photoUrl, pointById, points, regions } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { api, ApiError, loadCatalog, uploadPhoto, type ApiProduct, type ApiProviderLine, type ApiSupplier } from "@/lib/api";
 import { Icon } from "./Icon";
+import { fmtWeight, needsStock, VARIANTS, type Variant } from "@/lib/sale";
+import { compositions } from "@/lib/composition";
 import { PayoutForm, PayoutSummary, type PayoutMethod } from "./PayoutForm";
 import { MonthlyTable } from "./MonthlyTable";
 import type { Key } from "@/lib/i18n";
@@ -94,11 +96,13 @@ type Txt = { uz: string; ru: string; en: string };
 type Draft = {
   id?: string; reviewStatus?: string; category: string; name: Txt; description: Txt; price: string; weight: string; preorder: boolean;
   photos: string[]; stock: string; active: boolean;
+  sellWhole: boolean; sellPortion: boolean; portionPrice: string; sellKg: boolean; kgPrice: string;
   ingredients: Txt; allergens: string[]; weightG: string; portions: string; kcal: string; protein: string; fat: string; carbs: string;
 };
 const emptyTxt = (): Txt => ({ uz: "", ru: "", en: "" });
 const emptyDraft = (): Draft => ({
   category: "cakes", name: emptyTxt(), description: emptyTxt(), price: "", weight: "", preorder: false, photos: [], stock: "", active: true,
+  sellWhole: true, sellPortion: false, portionPrice: "", sellKg: false, kgPrice: "",
   ingredients: emptyTxt(), allergens: [], weightG: "", portions: "", kcal: "", protein: "", fat: "", carbs: "",
 });
 const ALLERGEN_IDS = ["gluten", "milk", "eggs", "nuts", "sesame"] as const;
@@ -134,7 +138,9 @@ export function MenuEditor() {
     const per100g = draft.kcal ? { kcal: n(draft.kcal), protein: n(draft.protein), fat: n(draft.fat), carbs: n(draft.carbs) } : null;
     const body = {
       category: draft.category, name: draft.name, description: draft.description, price: n(draft.price), weight: draft.weight || (draft.weightG ? `${draft.weightG} g` : ""),
-      preorder: draft.preorder, photos: draft.photos, stock: draft.stock === "" ? null : Number(draft.stock), active: draft.active,
+      preorder: draft.preorder, photos: draft.photos, active: draft.active,
+      sell_whole: draft.sellWhole, sell_portion: draft.sellPortion, portion_price: draft.sellPortion ? Math.round(n(draft.portionPrice)) : null,
+      sell_kg: draft.sellKg, kg_price: draft.sellKg ? Math.round(n(draft.kgPrice)) : null,
       composition: { ingredients: draft.ingredients, allergens: draft.allergens, weightG: Math.round(n(draft.weightG)), portions: Math.round(n(draft.portions)), per100g },
     };
     try {
@@ -221,7 +227,23 @@ export function MenuEditor() {
             <label>{t("carbs")}<input inputMode="decimal" value={draft.carbs} onChange={(e) => set({ carbs: e.target.value })} /></label>
           </div>
         </details>
-        <label>{t("pd_stock")}<input inputMode="numeric" value={draft.stock} onChange={(e) => set({ stock: e.target.value.replace(/\D/g, "") })} /></label>
+        <fieldset className="so-box">
+          <legend>{t("so_title")}</legend>
+          <label className="check"><input type="checkbox" checked={draft.sellWhole} onChange={(e) => set({ sellWhole: e.target.checked })} /> {t("so_whole")}{draft.price && ` · ${formatPrice(n(draft.price), lang)}`}</label>
+          <label className="check"><input type="checkbox" checked={draft.sellPortion} onChange={(e) => set({ sellPortion: e.target.checked })} /> {t("so_portion")}</label>
+          {draft.sellPortion && (
+            <label className="so-sub">{t("so_portion_price")}
+              <input required inputMode="numeric" value={draft.portionPrice} onChange={(e) => set({ portionPrice: e.target.value })} placeholder="18000" />
+              {n(draft.weightG) > 0 && n(draft.portions) > 1 && <span className="meta">{t("so_portion_w", { w: fmtWeight(Math.round(n(draft.weightG) / n(draft.portions)), lang), n: draft.portions })}</span>}
+            </label>
+          )}
+          <label className="check"><input type="checkbox" checked={draft.sellKg} onChange={(e) => set({ sellKg: e.target.checked })} /> {t("so_kg")}</label>
+          {draft.sellKg && (
+            <label className="so-sub">{t("so_kg_price")}
+              <input required inputMode="numeric" value={draft.kgPrice} onChange={(e) => set({ kgPrice: e.target.value })} placeholder="120000" />
+            </label>
+          )}
+        </fieldset>
         <div className="pd-checks">
           <label className="check"><input type="checkbox" checked={draft.preorder} onChange={(e) => set({ preorder: e.target.checked })} /> {t("preorder")}</label>
           <label className="check"><input type="checkbox" checked={draft.active} onChange={(e) => set({ active: e.target.checked })} /> {t("pd_active")}</label>
@@ -250,14 +272,19 @@ export function MenuEditor() {
             <div style={{ flex: 1, minWidth: 0 }}>
               <b>{l(p.name)}</b>
               <span className={`status rv-${st}`}>{t(`rv_${st}` as Key)}</span>
-              <span className="meta">{p.active ? t("pd_active") : t("pd_hidden")}{p.stock !== null ? ` · ${p.stock}` : ""}</span>
-              <span className="mp-price">{formatPrice(p.price, lang)}</span>
+              <span className="meta">{p.active ? t("pd_active") : t("pd_hidden")}{c?.weightG ? ` · ${fmtWeight(c.weightG, lang)}` : ""}</span>
+              <span className="mp-price">{p.sell_whole !== false && p.sell_whole !== 0 ? formatPrice(p.price, lang) : ""}
+                {!!p.sell_portion && p.portion_price ? <span className="meta"> · {t("v_portion")} {formatPrice(p.portion_price, lang)}</span> : null}
+                {!!p.sell_kg && p.kg_price ? <span className="meta"> · {t("per_kg", { p: formatPrice(p.kg_price, lang) })}</span> : null}
+              </span>
               {st === "rejected" && p.review_note && <span className="meta rv-note">💬 {t("rv_note")}: {p.review_note}</span>}
             </div>
             <button className="btn ghost small" onClick={() => setDraft({
               id: p.id, reviewStatus: st, category: p.category, name: { uz: p.name.uz, ru: p.name.ru ?? "", en: p.name.en ?? "" },
               description: { uz: p.description?.uz ?? "", ru: p.description?.ru ?? "", en: p.description?.en ?? "" },
               price: String(p.price), weight: p.weight, preorder: p.preorder, photos: p.photos?.length ? p.photos : [], stock: p.stock === null ? "" : String(p.stock), active: p.active,
+              sellWhole: p.sell_whole === undefined ? true : !!p.sell_whole, sellPortion: !!p.sell_portion, portionPrice: p.portion_price ? String(p.portion_price) : "",
+              sellKg: !!p.sell_kg, kgPrice: p.kg_price ? String(p.kg_price) : "",
               ingredients: { uz: c?.ingredients?.uz ?? "", ru: c?.ingredients?.ru ?? "", en: c?.ingredients?.en ?? "" }, allergens: c?.allergens ?? [],
               weightG: c?.weightG ? String(c.weightG) : "", portions: c?.portions ? String(c.portions) : "",
               kcal: c?.per100g ? String(c.per100g.kcal) : "", protein: c?.per100g ? String(c.per100g.protein) : "", fat: c?.per100g ? String(c.per100g.fat) : "", carbs: c?.per100g ? String(c.per100g.carbs) : "",
@@ -307,7 +334,7 @@ export function IncomingOrders() {
               <span className={`status ss-${st}`}>{t(`ss_${st}` as Key)}</span>
             </div>
             <div className="meta"><Icon name="pin" size={14} />{point ? l(point.name) : ls[0].point_id}</div>
-            <ul className="order-items">{ls.map((x) => <li key={x.product_id}>{l(x.name)} × {x.qty}</li>)}</ul>
+            <ul className="order-items">{ls.map((x) => <li key={x.product_id + x.variant}>{l(x.name)} · {t(`v_${x.variant ?? "whole"}` as Key)} · {x.variant === "kg" ? fmtWeight(x.qty * 100, lang) : `× ${x.qty}`}</li>)}</ul>
             <div className="order-foot">
               <b>{formatPrice(ls.reduce((a, x) => a + x.price * x.qty, 0), lang)}</b>
               <div style={{ display: "flex", gap: 8 }}>
@@ -380,5 +407,85 @@ export function PayoutTab({ supplier, onChange }: { supplier: ApiSupplier; onCha
         </div>
       )}
     </div>
+  );
+}
+
+type StockRow = { point_id: string; product_id: string; variant: Variant; qty: number; updated_at: string };
+
+/**
+ * Load the fridge: after putting cakes into a refrigerator, the partner enters how many whole items,
+ * ready-cut portions or kilograms are inside. Customers see exactly this as "left".
+ */
+export function FridgeStock({ supplier }: { supplier: ApiSupplier }) {
+  const { t, l, lang, showToast, refreshStock } = useStore();
+  const myPoints = points.filter((p) => supplier.regions.includes(p.region));
+  const [pointId, setPointId] = useState(myPoints[0]?.id ?? "");
+  const [items, setItems] = useState<ApiProduct[] | null>(null);
+  const [rows, setRows] = useState<StockRow[]>([]);
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const load = async () => {
+    const [ps, st] = await Promise.all([api<ApiProduct[]>("/provider/products"), api<StockRow[]>("/provider/stock")]);
+    setItems(ps.filter((p) => p.review_status === "approved" && p.active));
+    setRows(st);
+  };
+  useEffect(() => { load().catch(() => setItems([])); }, []);
+
+  if (items === null) return <p className="muted">{t("loading")}</p>;
+  const qtyOf = (pid: string, v: Variant) => rows.find((r) => r.point_id === pointId && r.product_id === pid && r.variant === v)?.qty ?? 0;
+  const lines = items.flatMap((p) => {
+    // Use the API product's own sale options (it may not be in the public catalog yet).
+    const prod = { id: p.id, price: p.price, preorder: p.preorder } as Parameters<typeof needsStock>[0];
+    const sold = (v: Variant) => v === "whole" ? p.sell_whole !== false && p.sell_whole !== 0 : v === "portion" ? !!p.sell_portion && !!p.portion_price : !!p.sell_kg && !!p.kg_price;
+    return VARIANTS.filter((v) => sold(v) && needsStock(prod, v)).map((v) => ({ p, v }));
+  });
+
+  const save = async (pid: string, v: Variant) => {
+    const k = `${pid}|${v}`;
+    const raw = (edit[k] ?? "").replace(",", ".");
+    const qty = v === "kg" ? Math.round(Number(raw) * 1000) : Math.round(Number(raw));
+    if (!Number.isFinite(qty) || qty < 0) return;
+    setErr(null);
+    try {
+      await api("/provider/stock", { method: "PUT", body: { pointId, productId: pid, variant: v, qty } });
+      setEdit((e) => { const n = { ...e }; delete n[k]; return n; });
+      showToast(t("fs_saved"));
+      await load();
+      refreshStock();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.code : String(e));
+    }
+  };
+
+  return (
+    <section className="fs">
+      <h2>{t("fs_title")}</h2>
+      <p className="muted">{t("fs_hint")}</p>
+      <div className="chips">
+        {myPoints.map((p) => <button key={p.id} className={`chip ${pointId === p.id ? "on" : ""}`} onClick={() => setPointId(p.id)}>{l(p.name)}</button>)}
+      </div>
+      {!lines.length && <p className="muted">{t("fs_none")}</p>}
+      <div className="fs-list">
+        {lines.map(({ p, v }) => {
+          const k = `${p.id}|${v}`;
+          const cur = qtyOf(p.id, v);
+          const c = compositions[p.id] ?? (p.composition as { weightG?: number; portions?: number } | null);
+          const unitW = v === "whole" ? c?.weightG : v === "portion" && c?.weightG && c?.portions ? Math.round(c.weightG / c.portions) : null;
+          const shown = edit[k] ?? (v === "kg" ? String(cur / 1000) : String(cur));
+          return (
+            <div key={k} className="fs-row">
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <b>{l(p.name)}</b>
+                <span className="meta">{t(`v_${v}` as Key)}{unitW ? ` · ${fmtWeight(unitW, lang)}` : ""} · {t("fs_now")}: {v === "kg" ? fmtWeight(cur, lang) : cur}</span>
+              </div>
+              <input className="fs-input" inputMode="decimal" value={shown} aria-label={t("qty")} onChange={(e) => setEdit((x) => ({ ...x, [k]: e.target.value }))} />
+              <span className="fs-unit">{v === "kg" ? (lang === "ru" || lang === "cy" ? "кг" : "kg") : t("fs_pcs")}</span>
+              <button className="btn small" disabled={edit[k] === undefined} onClick={() => save(p.id, v)}>{t("save")}</button>
+            </div>
+          );
+        })}
+      </div>
+      {err && <div className="notice">{t(`err_${err}` as Key) || err}</div>}
+    </section>
   );
 }

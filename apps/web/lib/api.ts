@@ -2,6 +2,7 @@
 // runs in demo mode on the bundled sample data, exactly as before the backend existed.
 import { compositions, type Composition } from "./composition";
 import { points, products, regions, suppliers, type L10n } from "./data";
+import { sales, type StockMap, type Variant } from "./sale";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
 export const apiEnabled = API_URL !== "";
@@ -40,12 +41,14 @@ export type ApiProduct = {
   id: string; supplier_id: string; category: string; name: L10n; description: L10n | null; price: number; weight: string;
   preorder: boolean; photo: string; photos: string[]; composition: Composition | null; stock: number | null; active: boolean;
   review_status?: "pending" | "approved" | "rejected"; review_note?: string | null; supplier?: string;
+  sell_whole?: boolean | number; sell_portion?: boolean | number; portion_price?: number | null; sell_kg?: boolean | number; kg_price?: number | null;
 };
 export type ApiOrder = {
   id: string; status: string; total: number; pay_method: string; point_id: string; pickup_code: string | null; cell: string | null; created_at: string;
-  items: { product_id: string; qty: number; price: number; name: L10n }[];
+  qr: string | null; demo_paid?: number; picked_up_at?: string | null;
+  items: { product_id: string; variant: Variant; qty: number; price: number; unit_weight_g: number | null; name: L10n }[];
 };
-export type ApiProviderLine = { id: string; status: string; created_at: string; point_id: string; product_id: string; qty: number; price: number; name: L10n; supplier_status: string };
+export type ApiProviderLine = { id: string; status: string; created_at: string; point_id: string; product_id: string; variant: Variant; qty: number; price: number; unit_weight_g: number | null; name: L10n; supplier_status: string };
 
 type Catalog = {
   regions: { id: string; name: L10n }[];
@@ -68,8 +71,19 @@ export async function loadCatalog(): Promise<boolean> {
     id: p.id, photo: p.photos?.[0] ?? p.photo, photos: p.photos, supplier: p.supplier_id, category: p.category, name: p.name,
     description: p.description ?? { uz: "", ru: "", en: "" }, price: p.price, weight: p.weight, preorder: p.preorder, emoji: "", hue: hueOf(p.id),
   })));
-  for (const p of c.products) if (p.composition) compositions[p.id] = p.composition;
+  for (const p of c.products) {
+    if (p.composition) compositions[p.id] = p.composition;
+    sales[p.id] = { whole: !!p.sell_whole, portion: !!p.sell_portion, portionPrice: p.portion_price ?? null, kg: !!p.sell_kg, kgPrice: p.kg_price ?? null };
+  }
   return true;
+}
+
+/** What's left in every fridge right now. */
+export async function loadStock(): Promise<StockMap> {
+  const rows = await api<{ point_id: string; product_id: string; variant: Variant; qty: number }[]>("/stock");
+  const out: StockMap = {};
+  for (const r of rows) (out[r.point_id] ??= {})[`${r.product_id}|${r.variant}`] = r.qty;
+  return out;
 }
 
 /** Resize a picked photo on the device (max 1400 px, JPEG) so uploads stay small and fast. */

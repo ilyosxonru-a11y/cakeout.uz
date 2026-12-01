@@ -10,6 +10,8 @@ export type SupplierStatus = "accepted" | "ready" | "handed_over" | "rejected";
 const T = {
   paid: { uz: "✅ To'lov qabul qilindi! Buyurtma #{id} tayyorlanmoqda. Tayyor bo'lganda olish kodini yuboramiz.", ru: "✅ Оплата получена! Заказ #{id} готовится. Когда он будет готов, пришлём код получения." },
   ready: { uz: "🎉 Buyurtma #{id} tayyor!\n\n📍 {point}\n🔑 Olish kodi: <b>{code}</b>{cell}\n\nKodni avtomat ekraniga kiriting.", ru: "🎉 Заказ #{id} готов!\n\n📍 {point}\n🔑 Код получения: <b>{code}</b>{cell}\n\nВведите код на экране постамата." },
+  paidQr: { uz: "✅ To'lov qabul qilindi! Buyurtma #{id}\n📍 {point}\n\nQR kodingiz tayyor — uni muzlatgichdagi o'quvchiga ko'rsating, eshik o'zi ochiladi. 🔑 Zaxira kod: <b>{code}</b>", ru: "✅ Оплата получена! Заказ #{id}\n📍 {point}\n\nВаш QR-код готов — покажите его считывателю на холодильнике, дверь откроется сама. 🔑 Запасной код: <b>{code}</b>" },
+  qrBtn: { uz: "🔳 QR kodni ochish", ru: "🔳 Открыть QR-код" },
   rejected: { uz: "⚠️ Buyurtma #{id}dagi ba'zi mahsulotlarni qandolatchi tayyorlay olmaydi. Pul qaytariladi — operator siz bilan bog'lanadi.", ru: "⚠️ Кондитер не может приготовить часть заказа #{id}. Деньги вернём — с вами свяжется оператор." },
   newOrder: { uz: "🆕 Yangi buyurtma #{id}\n📍 {point}\n\n{lines}\n\nJami: <b>{total}</b>", ru: "🆕 Новый заказ #{id}\n📍 {point}\n\n{lines}\n\nИтого: <b>{total}</b>" },
   accept: { uz: "✅ Qabul qilish", ru: "✅ Принять" },
@@ -72,12 +74,18 @@ export async function onPaid(env: Env, orderId: string, chargeId: string) {
   const o = await orderContext(env, orderId);
   if (!o) return;
   const lang = pick(o.lang);
-  await sendMessage(env, o.user_tg_id, fill(T.paid[lang], { id: o.id }));
+  if (env.DEMO_PAYMENTS === "1") {
+    // Demo flow: the QR opens the fridge right away (the cakes are already inside).
+    await sendMessage(env, o.user_tg_id, fill(T.paidQr[lang], { id: o.id, code: o.pickup_code, point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[lang]) }),
+      [[{ text: T.qrBtn[lang], web_app: { url: `${env.SITE_ORIGIN}/orders/` } }]]);
+  } else {
+    await sendMessage(env, o.user_tg_id, fill(T.paid[lang], { id: o.id }));
+  }
 
   const { results } = await env.DB.prepare(
-    `SELECT i.supplier_id, i.qty, i.price, i.name, s.owner_tg_id, ou.lang AS owner_lang FROM order_items i
+    `SELECT i.supplier_id, i.variant, i.qty, i.price, i.name, s.owner_tg_id, ou.lang AS owner_lang FROM order_items i
      JOIN suppliers s ON s.id = i.supplier_id LEFT JOIN users ou ON ou.tg_id = s.owner_tg_id WHERE i.order_id = ?`,
-  ).bind(orderId).all<{ supplier_id: string; qty: number; price: number; name: string; owner_tg_id: number | null; owner_lang: string | null }>();
+  ).bind(orderId).all<{ supplier_id: string; variant: string; qty: number; price: number; name: string; owner_tg_id: number | null; owner_lang: string | null }>();
 
   const bySupplier = new Map<string, typeof results>();
   for (const r of results) bySupplier.set(r.supplier_id, [...(bySupplier.get(r.supplier_id) ?? []), r]);
@@ -88,7 +96,7 @@ export async function onPaid(env: Env, orderId: string, chargeId: string) {
     const text = fill(T.newOrder[sl], {
       id: o.id,
       point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[sl]),
-      lines: lines.map((l) => `• ${esc(json<L10n>(l.name, { uz: "", ru: "", en: "" })[sl])} × ${l.qty}`).join("\n"),
+      lines: lines.map((l) => `• ${esc(json<L10n>(l.name, { uz: "", ru: "", en: "" })[sl])} × ${l.variant === "kg" ? `${l.qty * 100} g` : `${l.qty}${l.variant === "portion" ? (sl === "ru" ? " порц." : " porsiya") : ""}`}`).join("\n"),
       total: fmtSum(lines.reduce((a, l) => a + l.price * l.qty, 0)),
     });
     await sendMessage(env, owner, text, [[

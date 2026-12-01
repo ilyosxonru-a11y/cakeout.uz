@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { fmtWeight, parseKey, unitOf, unitsLeft, type Variant } from "@/lib/sale";
 import { formatPrice, isAvailableAt, pointById, productById, productHref, supplierById, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { Photo } from "@/components/ProductCard";
@@ -12,9 +14,12 @@ import { api, apiEnabled, ApiError } from "@/lib/api";
 import { openTelegram, TG, tgUrl } from "@/lib/telegram";
 
 const PAY = ["Click", "Payme", "Uzum"] as const;
+/** Live API without merchant accounts yet: checkout uses our demo pay page instead of Telegram. */
+const DEMO_PAY = apiEnabled && !TG.payments.live;
 
 export default function CartPage() {
-  const { t, l, lang, cart, setQty, clear, pointId, user, showToast } = useStore();
+  const { t, l, lang, cart, setQty, clear, pointId, user, showToast, stock, refreshStock } = useStore();
+  const router = useRouter();
   const [pay, setPay] = useState<(typeof PAY)[number]>("Click");
   const [phone, setPhone] = useState("+998 ");
   const [done, setDone] = useState<{ code: string; point: string } | null>(null);
@@ -23,20 +28,26 @@ export default function CartPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const lines = Object.entries(cart)
-    .map(([id, qty]) => ({ p: productById(id), qty }))
-    .filter((x): x is { p: Product; qty: number } => !!x.p);
+  type Line = { key: string; p: Product; variant: Variant; qty: number; price: number; weightG: number | null; left: number };
+  const lines: Line[] = Object.entries(cart).flatMap(([key, qty]) => {
+    const { id, variant } = parseKey(key);
+    const p = productById(id);
+    const u = p && unitOf(p, variant);
+    return p && u ? [{ key, p, variant, qty, price: u.price, weightG: u.weightG, left: unitsLeft(stock, pointId, p, variant) }] : [];
+  });
 
   // Orders are split per supplier — each supplier gets only their part.
   const bySupplier = new Map<string, typeof lines>();
   for (const x of lines) bySupplier.set(x.p.supplier, [...(bySupplier.get(x.p.supplier) ?? []), x]);
 
-  const total = lines.reduce((sum, x) => sum + x.p.price * x.qty, 0);
+  const total = lines.reduce((sum, x) => sum + x.price * x.qty, 0);
+  const totalWeight = lines.reduce((sum, x) => sum + (x.weightG ?? 0) * x.qty, 0);
+  const enough = lines.every((x) => x.qty <= x.left);
   const point = pointId ? pointById(pointId) : undefined;
   const allAvailable = lines.every((x) => isAvailableAt(x.p, pointId));
   // Signed in with Telegram: the bot already knows the customer, so the phone is optional.
   const phoneOk = !!user || phone.replace(/\D/g, "").length === 12;
-  const canOrder = !!point && allAvailable && phoneOk && (!apiEnabled || !!user) && !busy;
+  const canOrder = !!point && allAvailable && enough && phoneOk && (!apiEnabled || !!user) && !busy;
 
   if (placed) {
     return (
@@ -86,22 +97,27 @@ export default function CartPage() {
           {[...bySupplier.entries()].map(([sid, items]) => (
             <div className="group" key={sid}>
               <div className="group-head"><Icon name="chef" size={16} />{t("from_supplier")} {supplierById(sid).name}</div>
-              {items.map(({ p, qty }) => {
+              {items.map(({ key, p, qty, variant, price, weightG, left }) => {
                 const ok = isAvailableAt(p, pointId);
                 return (
-                  <div className="line" key={p.id}>
+                  <div className="line" key={key}>
                     <Link href={productHref(p.id)} className="mini" style={{ opacity: ok ? 1 : 0.4 }}>
                       <Photo id={p.photo} alt={l(p.name)} w={144} h={144} />
                     </Link>
                     <div>
                       <Link href={productHref(p.id)}><strong>{l(p.name)}</strong></Link>
-                      <div className="meta">{formatPrice(p.price, lang)}</div>
+                      <div className="line-variant">
+                        <span className="pill">{t(`v_${variant}`)}</span>
+                        <span>{variant === "kg" ? fmtWeight(qty * 100, lang) : `${fmtWeight(weightG, lang)}${qty > 1 ? ` × ${qty}` : ""}`}</span>
+                      </div>
+                      <div className="meta">{formatPrice(price * qty, lang)}</div>
                       {!ok && <div className="meta" style={{ color: "#8a5a14" }}>{t("not_here")}</div>}
+                      {ok && qty > left && <div className="meta" style={{ color: "#8a5a14" }}>{left > 0 ? (variant === "kg" ? t("left_w", { w: fmtWeight(left * 100, lang) }) : t("left_n", { n: left })) : t("sold_out")}</div>}
                     </div>
                     <div className="qty">
-                      <button onClick={() => setQty(p.id, qty - 1)} aria-label={t("remove")}><Icon name="minus" size={16} /></button>
-                      <span>{qty}</span>
-                      <button onClick={() => setQty(p.id, qty + 1)} aria-label="+1"><Icon name="plus" size={16} /></button>
+                      <button onClick={() => setQty(key, qty - 1)} aria-label={t("remove")}><Icon name="minus" size={16} /></button>
+                      <span>{variant === "kg" ? fmtWeight(qty * 100, lang) : qty}</span>
+                      <button onClick={() => setQty(key, qty + 1)} disabled={qty >= left} aria-label="+1"><Icon name="plus" size={16} /></button>
                     </div>
                   </div>
                 );
@@ -120,14 +136,15 @@ export default function CartPage() {
             <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+998 90 123 45 67" />
           </label>}
           <div className="pay-tg">
-            <div className="pay-tg-head"><TelegramLogo size={22} /><b>{t("pay_tg_title")}</b></div>
-            <p>{t("pay_tg_note")}</p>
+            <div className="pay-tg-head">{DEMO_PAY ? <Icon name="shield" size={20} /> : <TelegramLogo size={22} />}<b>{DEMO_PAY ? t("pay_title") : t("pay_tg_title")}</b></div>
+            <p>{DEMO_PAY ? t("pay_demo") : t("pay_tg_note")}</p>
             <div className="pay">
               {PAY.map((m) => (
                 <button key={m} data-m={m} className={pay === m ? "on" : ""} onClick={() => setPay(m)}>{m}</button>
               ))}
             </div>
           </div>
+          <div className="total-weight"><span className="muted"><Icon name="scale" size={14} /> {t("total_weight")}</span><b>{fmtWeight(totalWeight, lang)}</b></div>
           <div className="total"><span className="muted">{t("total")}</span><b>{formatPrice(total, lang)}</b></div>
           <button
             className="btn tg block"
@@ -138,14 +155,19 @@ export default function CartPage() {
                 // Real order: prices are recalculated on the server; then pay inside Telegram.
                 setBusy(true);
                 try {
-                  const r = await api<{ id: string; payUrl: string }>("/orders", {
-                    body: { pointId, payMethod: pay.toLowerCase(), phone: user ? undefined : phone, items: lines.map((x) => ({ productId: x.p.id, qty: x.qty })) },
+                  const r = await api<{ id: string; payUrl: string; demo?: boolean }>("/orders", {
+                    body: { pointId, payMethod: pay.toLowerCase(), phone: user ? undefined : phone, items: lines.map((x) => ({ productId: x.p.id, variant: x.variant, qty: x.qty })) },
                   });
                   clear();
+                  refreshStock();
+                  // Demo payments: our own pay page approves instantly and shows the door QR.
+                  if (r.demo) return router.push(`/pay/?order=${r.id}&method=${pay.toLowerCase()}`);
                   setPlaced(r);
                   openTelegram(r.payUrl);
                 } catch (e) {
-                  setErr(t("order_error", { e: e instanceof ApiError ? e.code : String(e) }));
+                  const code = e instanceof ApiError ? e.code : String(e);
+                  if (code.startsWith("out_of_stock")) refreshStock();
+                  setErr(code.startsWith("out_of_stock") ? t("err_stock") : t("order_error", { e: code }));
                 } finally {
                   setBusy(false);
                 }
@@ -158,7 +180,7 @@ export default function CartPage() {
               clear();
             }}
           >
-            <TelegramLogo size={20} /> {t("pay_tg_btn")} · {pay}
+            {DEMO_PAY ? <>{t("pay_btn")} · {pay}</> : <><TelegramLogo size={20} /> {t("pay_tg_btn")} · {pay}</>}
           </button>
           {apiEnabled && !user && <div className="notice"><TelegramLogo size={16} />{t("signin_to_order")}</div>}
           {apiEnabled && !user && <SignIn big />}

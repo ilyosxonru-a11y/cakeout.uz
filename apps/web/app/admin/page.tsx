@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useState } from "react";
 import { categories, formatPrice, photoUrl, pointById, regions, type L10n } from "@/lib/data";
 import { fmtDay } from "@/lib/dates";
@@ -32,7 +34,10 @@ export default function AdminPage() {
 
   return (
     <div className="container">
-      <div className="page-head" style={{ marginBottom: 20 }}><h1>{t("adm_title")}</h1></div>
+      <div className="page-head" style={{ marginBottom: 20, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <h1>{t("adm_title")}</h1>
+        <Link href="/locker/" className="btn ghost small"><Icon name="locker" size={16} /> {t("lk_title")}</Link>
+      </div>
       {!apiEnabled ? (
         <div className="notice">{t("api_off")}</div>
       ) : !user ? (
