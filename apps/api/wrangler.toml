@@ -26,4 +26,4 @@ DEMO_PAYMENTS = "1"
 
 [triggers]
 # Daily at 01:00 UTC (06:00 Tashkent): accrue monthly rent for rent contracts.
-crons = ["0 1 * * *"]
+crons = ["0 1 * * *", "30 * * * *"]  # daily rent rows; hourly freshness check

@@ -43,6 +43,8 @@ export function parseKey(k: string): { id: string; variant: Variant } {
 
 // ── Fridge stock: pointId → "productId|variant" → qty (pieces; grams for kg) ──
 export type StockMap = Record<string, Record<string, number>>;
+/** Best-before of each fridge load: "pointId|productId|variant" → UTC "YYYY-MM-DD HH:MM:SS" (live mode only). */
+export const freshUntil: Record<string, string> = {};
 export const stockKey = (id: string, v: Variant) => `${id}|${v}`;
 
 /** Demo mode: a stable made-up stock so the fridge view looks real without a server. */

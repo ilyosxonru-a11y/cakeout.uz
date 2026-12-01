@@ -2,7 +2,7 @@
 // runs in demo mode on the bundled sample data, exactly as before the backend existed.
 import { compositions, type Composition } from "./composition";
 import { points, products, regions, suppliers, type L10n } from "./data";
-import { sales, type StockMap, type Variant } from "./sale";
+import { freshUntil, sales, type StockMap, type Variant } from "./sale";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
 export const apiEnabled = API_URL !== "";
@@ -41,7 +41,7 @@ export type ApiProduct = {
   id: string; supplier_id: string; category: string; name: L10n; description: L10n | null; price: number; weight: string;
   preorder: boolean; photo: string; photos: string[]; composition: Composition | null; stock: number | null; active: boolean;
   review_status?: "pending" | "approved" | "rejected"; review_note?: string | null; supplier?: string;
-  sell_whole?: boolean | number; sell_portion?: boolean | number; portion_price?: number | null; sell_kg?: boolean | number; kg_price?: number | null;
+  sell_whole?: boolean | number; sell_portion?: boolean | number; portion_price?: number | null; sell_kg?: boolean | number; kg_price?: number | null; shelf_hours?: number;
 };
 export type ApiOrder = {
   id: string; status: string; total: number; pay_method: string; point_id: string; pickup_code: string | null; cell: string | null; created_at: string;
@@ -80,9 +80,13 @@ export async function loadCatalog(): Promise<boolean> {
 
 /** What's left in every fridge right now. */
 export async function loadStock(): Promise<StockMap> {
-  const rows = await api<{ point_id: string; product_id: string; variant: Variant; qty: number }[]>("/stock");
+  const rows = await api<{ point_id: string; product_id: string; variant: Variant; qty: number; best_before: string | null }[]>("/stock");
   const out: StockMap = {};
-  for (const r of rows) (out[r.point_id] ??= {})[`${r.product_id}|${r.variant}`] = r.qty;
+  for (const k of Object.keys(freshUntil)) delete freshUntil[k];
+  for (const r of rows) {
+    (out[r.point_id] ??= {})[`${r.product_id}|${r.variant}`] = r.qty;
+    if (r.best_before) freshUntil[`${r.point_id}|${r.product_id}|${r.variant}`] = r.best_before;
+  }
   return out;
 }
 

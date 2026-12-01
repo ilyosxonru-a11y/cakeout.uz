@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { formatPrice, type Product } from "@/lib/data";
 import { compositions } from "@/lib/composition";
-import { cartKey, fmtWeight, needsStock, saleOf, stockKey, unitOf, unitsLeft, variantsOf, type Variant } from "@/lib/sale";
+import { cartKey, fmtWeight, freshUntil, needsStock, saleOf, stockKey, unitOf, unitsLeft, variantsOf, type Variant } from "@/lib/sale";
+import { fmtStamp } from "@/lib/dates";
 import { useStore } from "@/lib/store";
 import { Icon } from "./Icon";
 
@@ -16,6 +17,16 @@ export function StockNote({ p, v, labelled }: { p: Product; v: Variant; labelled
   const q = stock[pointId]?.[stockKey(p.id, v)] ?? 0;
   if (q <= 0 || (v === "kg" && q < 100)) return <span className="stock-note out">{pre}{t("sold_out")}</span>;
   return <span className="stock-note">{pre}{v === "kg" ? t("left_w", { w: fmtWeight(q, lang) }) : t("left_n", { n: q })}</span>;
+}
+
+/** "Fresh until 3 Dec, 18:00" for what's in the chosen fridge (amber when under 6 hours). */
+export function FreshNote({ p, v }: { p: Product; v: Variant }) {
+  const { t, lang, pointId, stock } = useStore();
+  if (!pointId || !needsStock(p, v) || !(stock[pointId]?.[stockKey(p.id, v)] > 0)) return null;
+  const bb = freshUntil[`${pointId}|${p.id}|${v}`];
+  if (!bb) return null;
+  const soon = new Date(bb.replace(" ", "T") + "Z").getTime() - Date.now() < 6 * 3600_000;
+  return <span className={`fresh-note ${soon ? "soon" : ""}`}>{t("fresh_until", { t: fmtStamp(bb, lang) })}</span>;
 }
 
 /** Product page: choose whole / portion / by weight, see weight and what's left, add to cart. */
@@ -52,6 +63,7 @@ export function VariantPicker({ p, available }: { p: Product; available: boolean
                 {x === "kg" && `100 ${lang === "ru" || lang === "cy" ? "г" : "g"} = ${formatPrice(u.price, lang)}`}
               </span>
               <StockNote p={p} v={x} />
+              <FreshNote p={p} v={x} />
             </button>
           );
         })}

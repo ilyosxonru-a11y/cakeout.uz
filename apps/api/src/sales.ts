@@ -1,6 +1,7 @@
 // Sale variants (whole / portion / by weight), refrigerator stock, pickup QR codes.
 import type { Env } from "./env";
 import { json } from "./env";
+import { FRESH } from "./freshness";
 
 export type Variant = "whole" | "portion" | "kg";
 export const VARIANTS: Variant[] = ["whole", "portion", "kg"];
@@ -28,10 +29,10 @@ export const needsStock = (p: SaleRow, v: Variant) => !(p.preorder && v === "who
 /** Stock units for a line: pieces for whole/portion, grams for kg (qty is in 100 g units). */
 export const stockUnits = (v: Variant, qty: number) => (v === "kg" ? qty * 100 : qty);
 
-/** Take stock for one line; false if there isn't enough (atomic per line). */
+/** Take stock for one line; false if there isn't enough fresh stock (atomic per line). */
 export async function takeStock(env: Env, pointId: string, productId: string, v: Variant, qty: number) {
   const r = await env.DB.prepare(
-    `UPDATE point_stock SET qty = qty - ?, updated_at = datetime('now') WHERE point_id = ? AND product_id = ? AND variant = ? AND qty >= ?`,
+    `UPDATE point_stock SET qty = qty - ?, updated_at = datetime('now') WHERE point_id = ? AND product_id = ? AND variant = ? AND qty >= ? AND ${FRESH}`,
   ).bind(stockUnits(v, qty), pointId, productId, v, stockUnits(v, qty)).run();
   return r.meta.changes === 1;
 }

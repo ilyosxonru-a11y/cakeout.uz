@@ -13,7 +13,7 @@ export type Composition = { ingredients: L; allergens: string[]; per100g?: { kca
 export type Submission = { category: string; name: L; description: L; price: number; weight?: string; preorder?: boolean; photos: string[]; composition: Composition; stock?: number | null; active?: boolean } & SaleOptions;
 
 /** How a product is sold: whole, by ready-cut portion, and/or by weight (price per kg). Not reviewed. */
-export type SaleOptions = { sell_whole?: boolean; sell_portion?: boolean; portion_price?: number | null; sell_kg?: boolean; kg_price?: number | null };
+export type SaleOptions = { sell_whole?: boolean; sell_portion?: boolean; portion_price?: number | null; sell_kg?: boolean; kg_price?: number | null; shelf_hours?: number };
 export const SALE_FIELDS = ["sell_whole", "sell_portion", "portion_price", "sell_kg", "kg_price"] as const;
 
 export function validateSale(p: SaleOptions & { composition?: Partial<Composition> }): string | null {
@@ -22,6 +22,7 @@ export function validateSale(p: SaleOptions & { composition?: Partial<Compositio
   const price = (v: unknown) => Number.isInteger(v) && (v as number) > 0 && (v as number) <= 50_000_000;
   if (p.sell_portion && (!price(p.portion_price) || (p.composition?.portions ?? 0) < 2)) return "bad_portion_price";
   if (p.sell_kg && !price(p.kg_price)) return "bad_kg_price";
+  if (p.shelf_hours !== undefined && (!Number.isInteger(p.shelf_hours) || p.shelf_hours < 1 || p.shelf_hours > 2160)) return "bad_shelf_hours";
   return null;
 }
 /** Sale options as DB columns (undefined = leave unchanged). */
@@ -31,6 +32,7 @@ export const saleCols = (p: SaleOptions) => ({
   portion_price: p.portion_price,
   sell_kg: p.sell_kg === undefined ? undefined : p.sell_kg ? 1 : 0,
   kg_price: p.kg_price,
+  shelf_hours: p.shelf_hours,
 });
 
 const isPhotoRef = (s: unknown) => typeof s === "string" && /^ph_[a-z0-9]{16}$/.test(s);

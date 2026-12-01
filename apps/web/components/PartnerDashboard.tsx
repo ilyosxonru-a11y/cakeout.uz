@@ -7,6 +7,7 @@ import { api, ApiError, loadCatalog, uploadPhoto, type ApiProduct, type ApiProvi
 import { Icon } from "./Icon";
 import { fmtWeight, needsStock, VARIANTS, type Variant } from "@/lib/sale";
 import { compositions } from "@/lib/composition";
+import { fmtStamp } from "@/lib/dates";
 import { PayoutForm, PayoutSummary, type PayoutMethod } from "./PayoutForm";
 import { MonthlyTable } from "./MonthlyTable";
 import type { Key } from "@/lib/i18n";
@@ -96,13 +97,13 @@ type Txt = { uz: string; ru: string; en: string };
 type Draft = {
   id?: string; reviewStatus?: string; category: string; name: Txt; description: Txt; price: string; weight: string; preorder: boolean;
   photos: string[]; stock: string; active: boolean;
-  sellWhole: boolean; sellPortion: boolean; portionPrice: string; sellKg: boolean; kgPrice: string;
+  sellWhole: boolean; sellPortion: boolean; portionPrice: string; sellKg: boolean; kgPrice: string; shelfHours: string;
   ingredients: Txt; allergens: string[]; weightG: string; portions: string; kcal: string; protein: string; fat: string; carbs: string;
 };
 const emptyTxt = (): Txt => ({ uz: "", ru: "", en: "" });
 const emptyDraft = (): Draft => ({
   category: "cakes", name: emptyTxt(), description: emptyTxt(), price: "", weight: "", preorder: false, photos: [], stock: "", active: true,
-  sellWhole: true, sellPortion: false, portionPrice: "", sellKg: false, kgPrice: "",
+  sellWhole: true, sellPortion: false, portionPrice: "", sellKg: false, kgPrice: "", shelfHours: "48",
   ingredients: emptyTxt(), allergens: [], weightG: "", portions: "", kcal: "", protein: "", fat: "", carbs: "",
 });
 const ALLERGEN_IDS = ["gluten", "milk", "eggs", "nuts", "sesame"] as const;
@@ -141,6 +142,7 @@ export function MenuEditor() {
       preorder: draft.preorder, photos: draft.photos, active: draft.active,
       sell_whole: draft.sellWhole, sell_portion: draft.sellPortion, portion_price: draft.sellPortion ? Math.round(n(draft.portionPrice)) : null,
       sell_kg: draft.sellKg, kg_price: draft.sellKg ? Math.round(n(draft.kgPrice)) : null,
+      shelf_hours: Math.round(n(draft.shelfHours)) || 48,
       composition: { ingredients: draft.ingredients, allergens: draft.allergens, weightG: Math.round(n(draft.weightG)), portions: Math.round(n(draft.portions)), per100g },
     };
     try {
@@ -217,6 +219,10 @@ export function MenuEditor() {
               return <button type="button" key={a} className={`chip ${on ? "on" : ""}`} onClick={() => setDraft((d) => d && ({ ...d, allergens: d.allergens.includes(a) ? d.allergens.filter((x) => x !== a) : [...d.allergens, a] }))}>{t(`a_${a}` as Key)}</button>;
             })}
           </div>
+          <label className="so-sub" style={{ paddingLeft: 0 }}>{t("so_shelf")}
+            <input required inputMode="numeric" value={draft.shelfHours} onChange={(e) => set({ shelfHours: e.target.value.replace(/\D/g, "") })} placeholder="48" />
+            <span className="meta">{t("so_shelf_hint")}</span>
+          </label>
         </fieldset>
         <details className="pd-more">
           <summary>{t("dt_nutrition")}</summary>
@@ -284,7 +290,7 @@ export function MenuEditor() {
               description: { uz: p.description?.uz ?? "", ru: p.description?.ru ?? "", en: p.description?.en ?? "" },
               price: String(p.price), weight: p.weight, preorder: p.preorder, photos: p.photos?.length ? p.photos : [], stock: p.stock === null ? "" : String(p.stock), active: p.active,
               sellWhole: p.sell_whole === undefined ? true : !!p.sell_whole, sellPortion: !!p.sell_portion, portionPrice: p.portion_price ? String(p.portion_price) : "",
-              sellKg: !!p.sell_kg, kgPrice: p.kg_price ? String(p.kg_price) : "",
+              sellKg: !!p.sell_kg, kgPrice: p.kg_price ? String(p.kg_price) : "", shelfHours: String(p.shelf_hours ?? 48),
               ingredients: { uz: c?.ingredients?.uz ?? "", ru: c?.ingredients?.ru ?? "", en: c?.ingredients?.en ?? "" }, allergens: c?.allergens ?? [],
               weightG: c?.weightG ? String(c.weightG) : "", portions: c?.portions ? String(c.portions) : "",
               kcal: c?.per100g ? String(c.per100g.kcal) : "", protein: c?.per100g ? String(c.per100g.protein) : "", fat: c?.per100g ? String(c.per100g.fat) : "", carbs: c?.per100g ? String(c.per100g.carbs) : "",
@@ -410,7 +416,10 @@ export function PayoutTab({ supplier, onChange }: { supplier: ApiSupplier; onCha
   );
 }
 
-type StockRow = { point_id: string; product_id: string; variant: Variant; qty: number; updated_at: string };
+type StockRow = { point_id: string; product_id: string; variant: Variant; qty: number; updated_at: string; best_before: string | null; expired: number };
+/** UTC "YYYY-MM-DD HH:MM:SS" ↔ the <input type="datetime-local"> value in the device's time. */
+const toLocalInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const sqlToDate = (s: string) => new Date(s.replace(" ", "T") + "Z");
 
 /**
  * Load the fridge: after putting cakes into a refrigerator, the partner enters how many whole items,
@@ -423,6 +432,7 @@ export function FridgeStock({ supplier }: { supplier: ApiSupplier }) {
   const [items, setItems] = useState<ApiProduct[] | null>(null);
   const [rows, setRows] = useState<StockRow[]>([]);
   const [edit, setEdit] = useState<Record<string, string>>({});
+  const [dates, setDates] = useState<Record<string, string>>({}); // edited best-before (local input value)
   const [err, setErr] = useState<string | null>(null);
   const load = async () => {
     const [ps, st] = await Promise.all([api<ApiProduct[]>("/provider/products"), api<StockRow[]>("/provider/stock")]);
@@ -432,7 +442,8 @@ export function FridgeStock({ supplier }: { supplier: ApiSupplier }) {
   useEffect(() => { load().catch(() => setItems([])); }, []);
 
   if (items === null) return <p className="muted">{t("loading")}</p>;
-  const qtyOf = (pid: string, v: Variant) => rows.find((r) => r.point_id === pointId && r.product_id === pid && r.variant === v)?.qty ?? 0;
+  const rowOf = (pid: string, v: Variant) => rows.find((r) => r.point_id === pointId && r.product_id === pid && r.variant === v);
+  const qtyOf = (pid: string, v: Variant) => rowOf(pid, v)?.qty ?? 0;
   const lines = items.flatMap((p) => {
     // Use the API product's own sale options (it may not be in the public catalog yet).
     const prod = { id: p.id, price: p.price, preorder: p.preorder } as Parameters<typeof needsStock>[0];
@@ -440,15 +451,17 @@ export function FridgeStock({ supplier }: { supplier: ApiSupplier }) {
     return VARIANTS.filter((v) => sold(v) && needsStock(prod, v)).map((v) => ({ p, v }));
   });
 
-  const save = async (pid: string, v: Variant) => {
+  const save = async (pid: string, v: Variant, forceQty?: number) => {
     const k = `${pid}|${v}`;
-    const raw = (edit[k] ?? "").replace(",", ".");
-    const qty = v === "kg" ? Math.round(Number(raw) * 1000) : Math.round(Number(raw));
+    const raw = (edit[k] ?? String(v === "kg" ? qtyOf(pid, v) / 1000 : qtyOf(pid, v))).replace(",", ".");
+    const qty = forceQty ?? (v === "kg" ? Math.round(Number(raw) * 1000) : Math.round(Number(raw)));
     if (!Number.isFinite(qty) || qty < 0) return;
     setErr(null);
     try {
-      await api("/provider/stock", { method: "PUT", body: { pointId, productId: pid, variant: v, qty } });
+      const bestBefore = forceQty === undefined && dates[k] ? new Date(dates[k]).toISOString() : undefined;
+      await api("/provider/stock", { method: "PUT", body: { pointId, productId: pid, variant: v, qty, bestBefore } });
       setEdit((e) => { const n = { ...e }; delete n[k]; return n; });
+      setDates((e) => { const n = { ...e }; delete n[k]; return n; });
       showToast(t("fs_saved"));
       await load();
       refreshStock();
@@ -472,15 +485,26 @@ export function FridgeStock({ supplier }: { supplier: ApiSupplier }) {
           const c = compositions[p.id] ?? (p.composition as { weightG?: number; portions?: number } | null);
           const unitW = v === "whole" ? c?.weightG : v === "portion" && c?.weightG && c?.portions ? Math.round(c.weightG / c.portions) : null;
           const shown = edit[k] ?? (v === "kg" ? String(cur / 1000) : String(cur));
+          const row = rowOf(p.id, v);
+          const expired = !!row?.expired && cur > 0;
+          // Date field: the edited value, else the current load's date, else the default from shelf life.
+          const dateVal = dates[k] ?? (row?.best_before && !expired ? toLocalInput(sqlToDate(row.best_before)) : toLocalInput(new Date(Date.now() + (p.shelf_hours ?? 48) * 3600_000)));
+          const dirty = edit[k] !== undefined || dates[k] !== undefined || expired; // expired: saving restocks with the new date
           return (
-            <div key={k} className="fs-row">
+            <div key={k} className={`fs-row ${expired ? "expired" : ""}`}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <b>{l(p.name)}</b>
                 <span className="meta">{t(`v_${v}` as Key)}{unitW ? ` · ${fmtWeight(unitW, lang)}` : ""} · {t("fs_now")}: {v === "kg" ? fmtWeight(cur, lang) : cur}</span>
+                {expired ? <span className="meta fs-exp">{t("fs_expired")}</span>
+                  : row?.best_before && cur > 0 ? <span className="meta">{t("fresh_until", { t: fmtStamp(row.best_before, lang) })}</span> : null}
               </div>
+              <label className="fs-date-l"><span className="meta">{t("fs_best_before")}</span>
+                <input className="fs-date" type="datetime-local" value={dateVal} min={toLocalInput(new Date())} onChange={(e) => setDates((x) => ({ ...x, [k]: e.target.value }))} />
+              </label>
               <input className="fs-input" inputMode="decimal" value={shown} aria-label={t("qty")} onChange={(e) => setEdit((x) => ({ ...x, [k]: e.target.value }))} />
               <span className="fs-unit">{v === "kg" ? (lang === "ru" || lang === "cy" ? "кг" : "kg") : t("fs_pcs")}</span>
-              <button className="btn small" disabled={edit[k] === undefined} onClick={() => save(p.id, v)}>{t("save")}</button>
+              <button className="btn small" disabled={!dirty} onClick={() => save(p.id, v)}>{t("save")}</button>
+              {expired && <button className="btn ghost small" onClick={() => save(p.id, v, 0)}>{t("fs_collected")}</button>}
             </div>
           );
         })}
