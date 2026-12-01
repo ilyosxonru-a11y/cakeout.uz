@@ -17,7 +17,7 @@ export function NutritionPanel({ productId }: { productId: string }) {
     `${t(b === "100g" ? "per_100g" : b === "portion" ? "per_portion" : "per_whole")}${b === "100g" ? "" : ` · ${formatGrams(gramsFor(c, b), lang)}`}`;
 
   // Share of calories from each macro, for the bar.
-  const kp = n.protein * 4, kf = n.fat * 9, kc = n.carbs * 4, total = kp + kf + kc || 1;
+  const kp = (n?.protein ?? 0) * 4, kf = (n?.fat ?? 0) * 9, kc = (n?.carbs ?? 0) * 4, total = kp + kf + kc || 1;
 
   return (
     <div className="comp">
@@ -32,6 +32,7 @@ export function NutritionPanel({ productId }: { productId: string }) {
         </div>
       </section>
 
+      {n && (
       <section className="comp-block">
         <div className="comp-head">
           <h2>{t("nutrition")}</h2>
@@ -61,6 +62,7 @@ export function NutritionPanel({ productId }: { productId: string }) {
         </div>
         <p className="demo">{t("nutrition_note")}</p>
       </section>
+      )}
     </div>
   );
 }

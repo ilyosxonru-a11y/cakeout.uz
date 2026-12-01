@@ -1,3 +1,4 @@
+import { submitProduct } from "./helpers.mjs";
 // Refrigerator owners: contracts, invite links, splits, rent, monthly reports (local wrangler dev).
 const API = process.env.API ?? "http://127.0.0.1:8787";
 let failed = 0;
@@ -16,7 +17,8 @@ const sup = await dev(9200, "Zarina");
 await call("POST", "/provider/apply", { name: "Zarina Cakes", regions: ["tashkent"] }, sup);
 await call("POST", "/admin/suppliers/s-9200/approve", null, admin);
 await call("PUT", "/provider/payout", { method: "click", details: { holder: "Zarina", phone: "+998 90 222 33 44" } }, sup);
-const prod = (await call("POST", "/provider/products", { category: "cakes", name: { uz: "Test tort" }, price: 100000 }, sup)).data.id;
+const prod = (await submitProduct(call, sup, { price: 100000 })).data.id;
+await call("POST", `/admin/products/${prod}/approve`, {}, admin);
 const cust = await dev(9100, "Customer");
 
 // Contracts

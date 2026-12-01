@@ -9,13 +9,24 @@ import { PointSelect } from "@/components/PointSelect";
 import { NutritionPanel } from "@/components/NutritionPanel";
 import { Icon } from "@/components/Icon";
 import { TelegramLogo, TgLink } from "@/components/Telegram";
+import { apiEnabled } from "@/lib/api";
 
 export function ProductView({ id }: { id: string }) {
-  const { t, l, lang, add, pointId } = useStore();
+  const { t, l, lang, add, pointId, catalogVersion } = useStore();
   const [added, setAdded] = useState(false);
+  const [shown, setShown] = useState(0);
   const found = productById(id);
   // While the live catalog loads (or for an unknown id) there's nothing to show yet.
-  if (!found || !supplierById(found.supplier)) return <div className="container empty"><p className="muted">{t("loading")}</p></div>;
+  if (!found || !supplierById(found.supplier)) {
+    // Still loading the live catalog → wait; loaded (or demo mode) and still missing → say so.
+    const loading = apiEnabled && catalogVersion === 0;
+    return (
+      <div className="container empty">
+        <p className="muted">{loading ? t("loading") : t("not_found")}</p>
+        {!loading && <Link href="/catalog/" className="btn">{t("to_catalog")}</Link>}
+      </div>
+    );
+  }
   const p = found;
   const s = supplierById(p.supplier);
   const r = readiness(p);
@@ -32,9 +43,18 @@ export function ProductView({ id }: { id: string }) {
         <Link href={`/catalog/?cat=${cat.id}`}>{l(cat.name)}</Link>
       </nav>
       <div className="pdp">
-        <div className="pdp-photo">
-          <Photo id={p.photo} alt={l(p.name)} w={900} h={900} priority />
-          <span className={`tag ${p.preorder ? "pre" : "stock"}`}>{p.preorder ? t("preorder") : t("in_stock")}</span>
+        <div className="pdp-photo-wrap">
+          <div className="pdp-photo">
+            <Photo id={(p.photos?.length ? p.photos[shown] : undefined) ?? p.photo} alt={l(p.name)} w={900} h={900} priority />
+            <span className={`tag ${p.preorder ? "pre" : "stock"}`}>{p.preorder ? t("preorder") : t("in_stock")}</span>
+          </div>
+          {(p.photos?.length ?? 0) > 1 && (
+            <div className="pdp-thumbs">
+              {p.photos!.map((ref, i) => (
+                <button key={ref} className={i === shown ? "on" : ""} onClick={() => setShown(i)} aria-label={`${i + 1}`}><Photo id={ref} alt="" w={120} h={120} /></button>
+              ))}
+            </div>
+          )}
         </div>
         <div>
           <h1>{l(p.name)}</h1>

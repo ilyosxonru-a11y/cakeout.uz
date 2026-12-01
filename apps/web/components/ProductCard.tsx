@@ -46,7 +46,7 @@ export function ProductCard({ product }: { product: Product }) {
         <Link href={href}><h3>{l(product.name)}</h3></Link>
         <div className="card-facts">
           <span className="meta"><Icon name="clock" size={14} />{t(`ready_${r.key}`, { t: r.time })}</span>
-          {comp && <span className="meta"><Icon name="flame" size={14} />{t("kcal_per_portion", { k: nutritionFor(comp, "portion").kcal })}</span>}
+          {comp?.per100g && <span className="meta"><Icon name="flame" size={14} />{t("kcal_per_portion", { k: nutritionFor(comp, "portion")!.kcal })}</span>}
         </div>
         <div className="card-foot">
           <span className="price">{formatPrice(product.price, lang)}</span>

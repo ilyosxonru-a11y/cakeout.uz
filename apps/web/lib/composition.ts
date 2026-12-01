@@ -10,7 +10,7 @@ export type Nutrition = { kcal: number; protein: number; fat: number; carbs: num
 export type Composition = {
   ingredients: L10n;
   allergens: Allergen[];
-  per100g: Nutrition;
+  per100g?: Nutrition | null; // optional: partners may leave nutrition empty
   weightG: number; // whole product
   portions: number; // how many portions the whole product makes
 };
@@ -159,7 +159,8 @@ export function gramsFor(c: Composition, basis: Basis): number {
 }
 
 /** Nutrition scaled to the chosen basis. Calories rounded to whole, macros to 0.1 g. */
-export function nutritionFor(c: Composition, basis: Basis): Nutrition {
+export function nutritionFor(c: Composition, basis: Basis): Nutrition | null {
+  if (!c.per100g) return null;
   const k = gramsFor(c, basis) / 100;
   const r1 = (n: number) => Math.round(n * k * 10) / 10;
   return { kcal: Math.round(c.per100g.kcal * k), protein: r1(c.per100g.protein), fat: r1(c.per100g.fat), carbs: r1(c.per100g.carbs) };

@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatPrice, pointById, regions, type L10n } from "@/lib/data";
+import { categories, formatPrice, photoUrl, pointById, regions, type L10n } from "@/lib/data";
 import { fmtDay } from "@/lib/dates";
 import { useStore } from "@/lib/store";
-import { api, apiEnabled, ApiError } from "@/lib/api";
+import { api, apiEnabled, ApiError, type ApiProduct } from "@/lib/api";
 import { SignIn } from "@/components/Telegram";
 import { Icon } from "@/components/Icon";
 import { PayoutForm, PayoutSummary, type MaskedPayout } from "@/components/PayoutForm";
@@ -42,6 +42,7 @@ export default function AdminPage() {
       ) : (
         <>
           <button className="btn tg" onClick={webhook}><Icon name="send" size={18} /> {t("adm_webhook")}</button>
+          <Review />
           <Applications />
           <Fees />
           <Report />
@@ -315,6 +316,54 @@ function Report() {
             { key: "net", label: t("rep_net"), strong: true },
           ]}
         />
+      )}
+    </section>
+  );
+}
+
+/** Every new or changed product waits here (and in the admin's Telegram) until approved or rejected. */
+function Review() {
+  const { t, l, lang, showToast } = useStore();
+  const [list, setList] = useState<ApiProduct[] | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const load = () => api<ApiProduct[]>("/admin/products?status=pending").then(setList).catch(() => setList([]));
+  useEffect(() => { load(); }, []);
+  const decide = async (id: string, action: "approve" | "reject") => {
+    try {
+      await api(`/admin/products/${id}/${action}`, { body: { note: notes[id] ?? "" } });
+      showToast(action === "approve" ? `✅ ${t("rv_approved")}` : `✖️ ${t("rv_rejected")}`);
+    } catch { /* already decided elsewhere (e.g. in Telegram) */ }
+    load();
+  };
+  return (
+    <section id="review" style={{ marginTop: 32 }}>
+      <div className="section-head"><h2>{t("adm_review")}{list?.length ? ` · ${list.length}` : ""}</h2></div>
+      {list === null ? <p className="muted">{t("loading")}</p> : list.length === 0 ? <p className="muted">{t("adm_review_none")}</p> : (
+        <div className="pd-list" style={{ maxWidth: "none" }}>
+          {list.map((p) => {
+            const c = p.composition as null | { ingredients?: { uz?: string; ru?: string }; allergens?: string[]; weightG?: number; portions?: number; per100g?: { kcal: number; protein: number; fat: number; carbs: number } | null };
+            const cat = categories.find((x) => x.id === p.category);
+            return (
+              <article key={p.id} className="rv-card">
+                <div className="rv-gallery">{(p.photos ?? []).map((ref) => <a key={ref} href={photoUrl(ref, 1200)} target="_blank" rel="noopener"><img src={photoUrl(ref, 600)} alt="" /></a>)}</div>
+                <div className="rv-body">
+                  <span className="meta">{p.supplier} · {cat ? l(cat.name) : p.category}{p.preorder ? ` · ${t("preorder")}` : ""}</span>
+                  <h3>{p.name.uz}{p.name.ru ? <span className="muted"> / {p.name.ru}</span> : null}</h3>
+                  <b>{formatPrice(p.price, lang)} · {c?.weightG ?? "?"} g · {c?.portions ?? "?"} × {t("per_portion").replace(/^1 /, "")}</b>
+                  {p.description?.uz && <p>{p.description.uz}</p>}
+                  {c?.ingredients?.uz && <p className="muted"><b>{t("ingredients")}:</b> {c.ingredients.uz}</p>}
+                  {!!c?.allergens?.length && <div className="allergens" style={{ marginTop: 0 }}>{c.allergens.map((a) => <span key={a} className="allergen">{t(`a_${a}` as Key)}</span>)}</div>}
+                  {c?.per100g && <span className="meta">100 g: {c.per100g.kcal} {t("kcal")} · {t("protein")} {c.per100g.protein} · {t("fat")} {c.per100g.fat} · {t("carbs")} {c.per100g.carbs}</span>}
+                  <textarea rows={2} placeholder={t("adm_reject_note")} value={notes[p.id] ?? ""} onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })} />
+                  <div className="ov-actions">
+                    <button className="btn small" onClick={() => decide(p.id, "approve")}>✅ {t("adm_approve")}</button>
+                    <button className="btn ghost small" onClick={() => decide(p.id, "reject")}>✖️ {t("adm_reject")}</button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       )}
     </section>
   );

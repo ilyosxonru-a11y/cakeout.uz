@@ -4,6 +4,7 @@ import { isAdminId } from "./env";
 import { onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
 import { esc, fmtSum, sendMessage, tg } from "./telegram";
 import { claimOwner } from "./owners";
+import { decideReview } from "./review";
 
 type TgFrom = { id: number; first_name: string; last_name?: string; username?: string; language_code?: string };
 type Update = {
@@ -69,6 +70,20 @@ export async function handleUpdate(env: Env, u: Update) {
     const o = await env.DB.prepare(`SELECT total, status, user_tg_id FROM orders WHERE id = ?`).bind(q.invoice_payload).first<{ total: number; status: string; user_tg_id: number }>();
     const ok = !!o && o.status === "awaiting_payment" && o.user_tg_id === q.from.id && q.currency === "UZS" && q.total_amount === o.total * 100;
     await tg(env, "answerPreCheckoutQuery", ok ? { pre_checkout_query_id: q.id, ok: true } : { pre_checkout_query_id: q.id, ok: false, error_message: L.checkoutFail[lang(q.from)] });
+    return;
+  }
+
+  // ── Admin approve / reject buttons on product review messages ──
+  if (u.callback_query?.data?.startsWith("rv:")) {
+    const cq = u.callback_query;
+    const [, act, productId] = cq.data!.split(":");
+    if (!isAdminId(env, cq.from.id)) {
+      await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: L.notYours[lang(cq.from)], show_alert: true });
+      return;
+    }
+    const ok = await decideReview(env, productId, act === "a", act === "r" ? "Ko'rib chiqildi: talablarga mos emas / Не соответствует требованиям" : "");
+    await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: ok ? (act === "a" ? "✅" : "✖️") + " " + L.done[lang(cq.from)] : "—" });
+    if (ok && cq.message) await tg(env, "editMessageReplyMarkup", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, reply_markup: { inline_keyboard: [[{ text: act === "a" ? "✅ Tasdiqlandi / Одобрено" : "✖️ Rad etildi / Отклонено", callback_data: "rv:done" }]] } });
     return;
   }
 

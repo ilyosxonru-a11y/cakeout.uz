@@ -38,7 +38,8 @@ export type ApiSupplier = {
 };
 export type ApiProduct = {
   id: string; supplier_id: string; category: string; name: L10n; description: L10n | null; price: number; weight: string;
-  preorder: boolean; photo: string; composition: Composition | null; stock: number | null; active: boolean;
+  preorder: boolean; photo: string; photos: string[]; composition: Composition | null; stock: number | null; active: boolean;
+  review_status?: "pending" | "approved" | "rejected"; review_note?: string | null; supplier?: string;
 };
 export type ApiOrder = {
   id: string; status: string; total: number; pay_method: string; point_id: string; pickup_code: string | null; cell: string | null; created_at: string;
@@ -64,9 +65,29 @@ export async function loadCatalog(): Promise<boolean> {
   points.splice(0, points.length, ...c.points.map((p) => ({ id: p.id, region: p.region_id, kind: p.kind, name: p.name, address: p.address, lat: p.lat, lng: p.lng, hours: p.hours })));
   suppliers.splice(0, suppliers.length, ...c.suppliers.map((s) => ({ id: s.id, name: s.name, regions: s.regions, rating: s.rating, orders: s.orders_count, cutoffHour: s.cutoff_hour })));
   products.splice(0, products.length, ...c.products.map((p) => ({
-    id: p.id, photo: p.photo, supplier: p.supplier_id, category: p.category, name: p.name,
+    id: p.id, photo: p.photos?.[0] ?? p.photo, photos: p.photos, supplier: p.supplier_id, category: p.category, name: p.name,
     description: p.description ?? { uz: "", ru: "", en: "" }, price: p.price, weight: p.weight, preorder: p.preorder, emoji: "", hue: hueOf(p.id),
   })));
   for (const p of c.products) if (p.composition) compositions[p.id] = p.composition;
   return true;
+}
+
+/** Resize a picked photo on the device (max 1400 px, JPEG) so uploads stay small and fast. */
+export async function resizeImage(file: File, max = 1400, quality = 0.82): Promise<Blob> {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * k);
+  canvas.height = Math.round(bmp.height * k);
+  canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("resize"))), "image/jpeg", quality));
+}
+
+/** Upload one product photo; returns its ref ("ph_…"). */
+export async function uploadPhoto(file: File): Promise<string> {
+  const blob = await resizeImage(file);
+  const res = await fetch(API_URL + "/provider/photos", { method: "POST", headers: { "content-type": "image/jpeg", authorization: `Bearer ${getToken()}` }, body: blob });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? "upload_failed");
+  return (data as { ref: string }).ref;
 }

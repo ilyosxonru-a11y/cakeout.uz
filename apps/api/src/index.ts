@@ -8,6 +8,7 @@ import { getFees, setSupplierStatus, type SupplierStatus } from "./orders";
 import { cleanPayout, maskPayout, validFees } from "./money";
 import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
 import { claimOwner, ensureRent, ownerSummary, platformMonthly, supplierMonthly } from "./owners";
+import { decideReview, MAX_PHOTO_BYTES, notifyReview, REVIEWED_FIELDS, validateSubmission, type Submission } from "./review";
 import { esc, sendMessage, tg } from "./telegram";
 
 type Vars = { user: UserRow };
@@ -71,7 +72,7 @@ app.get("/catalog", async (c) => {
     db.prepare(`SELECT * FROM points WHERE active = 1`).all(),
     // A supplier is listed only once approved AND with a payout account connected.
     db.prepare(`SELECT id, name, regions, cutoff_hour, rating, orders_count FROM suppliers WHERE status = 'approved' AND payout_method IS NOT NULL`).all(),
-    db.prepare(`SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.active = 1 AND s.status = 'approved' AND s.payout_method IS NOT NULL`).all(),
+    db.prepare(`SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL`).all(),
   ]);
   const L = (r: Record<string, unknown>, ...keys: string[]) => ({ ...r, ...Object.fromEntries(keys.map((k) => [k, json(r[k] as string, null)])) });
   c.header("cache-control", "public, max-age=60");
@@ -79,7 +80,7 @@ app.get("/catalog", async (c) => {
     regions: regions.results.map((r) => L(r, "name")),
     points: points.results.map((r) => L(r, "name", "address")),
     suppliers: suppliers.results.map((r) => L(r, "regions")),
-    products: products.results.map((r) => ({ ...L(r, "name", "description", "composition"), preorder: !!r.preorder })),
+    products: products.results.map((r) => ({ ...L(r, "name", "description", "composition", "photos"), preorder: !!r.preorder, review_status: undefined, review_note: undefined })),
   });
 });
 
@@ -131,7 +132,7 @@ app.post("/orders", requireUser(), async (c) => {
   const ids = items.map((i) => i.productId);
   const { results: prods } = await c.env.DB.prepare(
     `SELECT p.id, p.price, p.name, p.supplier_id, p.stock, s.regions FROM products p JOIN suppliers s ON s.id = p.supplier_id
-     WHERE p.active = 1 AND s.status = 'approved' AND s.payout_method IS NOT NULL AND p.id IN (${ids.map(() => "?").join(",")})`,
+     WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL AND p.id IN (${ids.map(() => "?").join(",")})`,
   ).bind(...ids).all<{ id: string; price: number; name: string; supplier_id: string; stock: number | null; regions: string }>();
   const byId = new Map(prods.map((p) => [p.id, p]));
   for (const i of items) {
@@ -192,14 +193,6 @@ async function mySupplierId(c: Context<{ Bindings: Env; Variables: Vars }>) {
   return s?.id ?? null;
 }
 
-type ProductInput = { category: string; name: Record<string, string>; description?: Record<string, string>; price: number; weight?: string; preorder?: boolean; photo?: string; composition?: unknown; stock?: number | null; active?: boolean };
-const CATEGORIES = ["cakes", "desserts", "cookies", "national"];
-function validProduct(p: Partial<ProductInput>, partial = false): string | null {
-  if (!partial || p.category !== undefined) if (!CATEGORIES.includes(p.category ?? "")) return "bad_category";
-  if (!partial || p.name !== undefined) if (!p.name?.uz?.trim()) return "name_uz_required";
-  if (!partial || p.price !== undefined) if (!Number.isInteger(p.price) || (p.price ?? 0) <= 0 || (p.price ?? 0) > 50_000_000) return "bad_price";
-  return null;
-}
 
 // ── Partner overview: everything a supplier needs to check at a glance ──
 app.get("/provider/overview", requireUser("provider", "admin"), async (c) => {
@@ -320,43 +313,94 @@ app.get("/provider/earnings", requireUser("provider", "admin"), async (c) => {
   return c.json({ fees, ...Object.fromEntries(results.map((r) => [r.status, { amount: r.amount, orders: r.orders }])) });
 });
 
+const productOut = (r: Record<string, unknown>) => ({
+  ...r, name: json(r.name as string, null), description: json(r.description as string, null), composition: json(r.composition as string, null),
+  photos: json<string[]>(r.photos as string, []), preorder: !!r.preorder, active: !!r.active,
+});
+
 app.get("/provider/products", requireUser("provider", "admin"), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(`SELECT * FROM products WHERE supplier_id = ? ORDER BY created_at DESC`).bind(sid).all<Record<string, unknown>>();
-  return c.json(results.map((r) => ({ ...r, name: json(r.name as string, null), description: json(r.description as string, null), composition: json(r.composition as string, null), preorder: !!r.preorder, active: !!r.active })));
+  return c.json(results.map(productOut));
 });
 
+// ── Photos: uploaded (already resized) by the Partner app, stored in D1, served publicly ──
+app.post("/provider/photos", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const mime = (c.req.header("content-type") ?? "").split(";")[0];
+  if (!["image/jpeg", "image/png", "image/webp"].includes(mime)) return bad(c, "bad_image_type");
+  const buf = await c.req.arrayBuffer();
+  if (buf.byteLength < 1000 || buf.byteLength > MAX_PHOTO_BYTES) return bad(c, "bad_image_size");
+  const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+  await c.env.DB.prepare(`INSERT INTO photos (id, supplier_id, mime, bytes, data) VALUES (?, ?, ?, ?, ?)`).bind(id, sid, mime, buf.byteLength, buf).run();
+  return c.json({ ref: `ph_${id}` }, 201);
+});
+
+app.get("/photo/:id{[a-z0-9]{16}}", async (c) => {
+  const p = await c.env.DB.prepare(`SELECT mime, data FROM photos WHERE id = ?`).bind(c.req.param("id")).first<{ mime: string; data: ArrayBuffer | number[] }>();
+  if (!p) return c.text("not found", 404);
+  const body = p.data instanceof ArrayBuffer ? p.data : new Uint8Array(p.data as number[]);
+  return new Response(body, { headers: { "content-type": p.mime, "cache-control": "public, max-age=31536000, immutable" } });
+});
+
+/** Photo refs must be this supplier's own uploads. */
+async function ownPhotos(c: Context<{ Bindings: Env; Variables: Vars }>, sid: string, refs: string[]) {
+  if (!refs.length) return true;
+  const ids = refs.map((r) => r.replace(/^ph_/, ""));
+  const r = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM photos WHERE supplier_id = ? AND id IN (${ids.map(() => "?").join(",")})`).bind(sid, ...ids).first<{ n: number }>();
+  return r?.n === new Set(ids).size;
+}
+
+// New products always go to CakeOut for approval first; nothing is listed until approved.
 app.post("/provider/products", requireUser("provider", "admin"), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
-  const p = await c.req.json<ProductInput>();
-  const err = validProduct(p);
+  const p = await c.req.json<Submission>();
+  const err = validateSubmission(p);
   if (err) return bad(c, err);
+  if (!(await ownPhotos(c, sid, p.photos))) return bad(c, "bad_photos");
   const id = `${sid}-${crypto.randomUUID().slice(0, 8)}`;
   await c.env.DB.prepare(
-    `INSERT INTO products (id, supplier_id, category, name, description, price, weight, preorder, photo, composition, stock, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(id, sid, p.category, JSON.stringify(p.name), JSON.stringify(p.description ?? {}), p.price, p.weight ?? "", p.preorder ? 1 : 0, p.photo ?? "",
-    p.composition ? JSON.stringify(p.composition) : null, p.stock ?? null, p.active === false ? 0 : 1).run();
-  return c.json({ id }, 201);
+    `INSERT INTO products (id, supplier_id, category, name, description, price, weight, preorder, photo, photos, composition, stock, active, review_status, submitted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))`,
+  ).bind(id, sid, p.category, JSON.stringify(p.name), JSON.stringify(p.description), p.price, p.weight ?? "", p.preorder ? 1 : 0,
+    p.photos[0], JSON.stringify(p.photos), JSON.stringify(p.composition), p.stock ?? null, p.active === false ? 0 : 1).run();
+  await notifyReview(c.env, id, new URL(c.req.url).origin, false);
+  return c.json({ id, review_status: "pending" }, 201);
 });
 
+// Price / stock / on-sale change instantly; changing what the product IS goes back to review.
 app.patch("/provider/products/:id", requireUser("provider", "admin"), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
-  const p = await c.req.json<Partial<ProductInput>>();
-  const err = validProduct(p, true);
-  if (err) return bad(c, err);
+  const id = c.req.param("id")!;
+  const cur = await c.env.DB.prepare(`SELECT * FROM products WHERE id = ? AND supplier_id = ?`).bind(id, sid).first<Record<string, unknown>>();
+  if (!cur) return bad(c, "not_found", 404);
+  const p = await c.req.json<Partial<Submission>>();
+  const before = productOut(cur) as unknown as Submission;
+  const merged: Submission = { ...before, ...p } as Submission;
+  const changed = REVIEWED_FIELDS.filter((k) => p[k] !== undefined && JSON.stringify(p[k]) !== JSON.stringify((before as Record<string, unknown>)[k]));
+  if (changed.length || p.price !== undefined) {
+    const err = validateSubmission(merged);
+    if (err) return bad(c, err);
+  }
+  if (p.photos && !(await ownPhotos(c, sid, p.photos))) return bad(c, "bad_photos");
+  if (p.stock !== undefined && p.stock !== null && (!Number.isInteger(p.stock) || p.stock < 0)) return bad(c, "bad_stock");
   const cols: Record<string, unknown> = {
     category: p.category, name: p.name && JSON.stringify(p.name), description: p.description && JSON.stringify(p.description),
-    price: p.price, weight: p.weight, preorder: p.preorder === undefined ? undefined : p.preorder ? 1 : 0, photo: p.photo,
+    price: p.price, weight: p.weight, preorder: p.preorder === undefined ? undefined : p.preorder ? 1 : 0,
+    photos: p.photos && JSON.stringify(p.photos), photo: p.photos?.[0],
     composition: p.composition === undefined ? undefined : JSON.stringify(p.composition), stock: p.stock, active: p.active === undefined ? undefined : p.active ? 1 : 0,
   };
+  if (changed.length) Object.assign(cols, { review_status: "pending", review_note: null });
   const set = Object.entries(cols).filter(([, v]) => v !== undefined);
   if (!set.length) return bad(c, "nothing_to_update");
-  const r = await c.env.DB.prepare(`UPDATE products SET ${set.map(([k]) => `${k} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ? AND supplier_id = ?`)
-    .bind(...set.map(([, v]) => v), c.req.param("id"), sid).run();
-  return r.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+  await c.env.DB.prepare(`UPDATE products SET ${set.map(([k]) => `${k} = ?`).join(", ")}${changed.length ? ", submitted_at = datetime('now')" : ""}, updated_at = datetime('now') WHERE id = ? AND supplier_id = ?`)
+    .bind(...set.map(([, v]) => v), id, sid).run();
+  if (changed.length) await notifyReview(c.env, id, new URL(c.req.url).origin, true);
+  return c.json({ ok: true, review_status: changed.length ? "pending" : cur.review_status });
 });
 
 app.get("/provider/orders", requireUser("provider", "admin"), async (c) => {
@@ -456,6 +500,20 @@ app.post("/admin/points/:id/invite", requireUser("admin"), async (c) => {
   return r.meta.changes ? c.json({ code, link: `https://t.me/${c.env.BOT_USERNAME}?start=own_${code}` }) : bad(c, "not_found", 404);
 });
 app.get("/admin/report", requireUser("admin"), async (c) => c.json(await platformMonthly(c.env)));
+
+// Products waiting for approval (or recently decided), with photos and details.
+app.get("/admin/products", requireUser("admin"), async (c) => {
+  const status = c.req.query("status") ?? "pending";
+  const { results } = await c.env.DB.prepare(
+    `SELECT p.*, s.name AS supplier FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.review_status = ? ORDER BY p.submitted_at DESC LIMIT 100`,
+  ).bind(status).all<Record<string, unknown>>();
+  return c.json(results.map(productOut));
+});
+app.post("/admin/products/:id/:action{approve|reject}", requireUser("admin"), async (c) => {
+  const { note } = await c.req.json<{ note?: string }>().catch(() => ({ note: "" }));
+  const ok = await decideReview(c.env, c.req.param("id")!, c.req.param("action") === "approve", note ?? "");
+  return ok ? c.json({ ok: true }) : bad(c, "not_pending", 409);
+});
 
 // Refrigerator capacity and all upcoming bookings.
 app.put("/admin/points/:id/capacity", requireUser("admin"), async (c) => {

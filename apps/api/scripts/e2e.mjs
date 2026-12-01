@@ -1,6 +1,7 @@
 // End-to-end check against a local `wrangler dev` (uses the fake secrets in .dev.vars).
 // Run: node scripts/e2e.mjs   (API at http://127.0.0.1:8787)
 import { createHash, createHmac } from "node:crypto";
+import { submitProduct } from "./helpers.mjs";
 
 const API = process.env.API ?? "http://127.0.0.1:8787";
 const BOT_TOKEN = "111111:LOCAL-TEST-TOKEN-not-real";
@@ -75,8 +76,10 @@ ok((await call("POST", "/admin/suppliers/s-3003/approve", null, admin.token)).da
 ok((await call("GET", "/me", null, prov.token)).data.user.role === "provider", "approved baker gets the provider role");
 
 // 6. Partner products
-const np = await call("POST", "/provider/products", { category: "cakes", name: { uz: "Pista torti", ru: "Фисташковый торт", en: "Pistachio cake" }, price: 199000, preorder: true }, prov.token);
-ok(np.status === 201, "partner adds a product");
+const np = await submitProduct(call, prov.token, { name: "Pista torti", price: 199000 });
+ok(np.status === 201 && np.data.review_status === "pending", "partner submits a product (goes to review)");
+ok(!(await call("GET", "/catalog")).data.products.some((p) => p.id === np.data.id), "pending product is not in the catalog");
+ok((await call("POST", `/admin/products/${np.data.id}/approve`, {}, admin.token)).data?.ok, "admin approves the product");
 ok((await call("POST", "/provider/products", { category: "cakes", name: { uz: "X" }, price: -5 }, prov.token)).status === 400, "invalid price is rejected");
 ok((await call("PATCH", "/provider/products/medovik", { price: 1 }, prov.token)).status === 404, "partner can't edit another supplier's product");
 ok((await call("PATCH", `/provider/products/${np.data.id}`, { price: 189000 }, prov.token)).data?.ok, "partner edits own price");

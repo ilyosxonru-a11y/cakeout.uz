@@ -36,7 +36,8 @@ export type Supplier = {
 
 export type Product = {
   id: string;
-  photo: string; // Unsplash photo id (demo); suppliers upload their own in Phase 1
+  photo: string; // main photo: Unsplash id (demo) or "ph_<id>" uploaded by the partner
+  photos?: string[]; // all photos, main first
   supplier: string;
   category: string;
   name: L10n;
@@ -137,7 +138,9 @@ export const photoUrl = (id: string, w: number, h?: number) =>
   !id
     ? "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 3'><rect width='4' height='3' fill='%23f3ebe0'/></svg>"
     : /^https?:\/\//.test(id)
-      ? id // a partner's own photo link
+      ? id // a full link
+      : id.startsWith("ph_")
+        ? `${(process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "")}/photo/${id.slice(3)}` // uploaded by a partner
       : `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&q=72&w=${w}${h ? `&h=${h}` : ""}`;
 
 /** Ids that have a pre-built page (/product/<id>/). Products added later by partners use /product/view/?id=. */
