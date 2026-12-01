@@ -9,6 +9,7 @@ import { cleanPayout, maskPayout, validFees } from "./money";
 import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
 import { claimOwner, ensureRent, ownerSummary, platformMonthly, supplierMonthly } from "./owners";
 import { decideReview, MAX_PHOTO_BYTES, notifyReview, REVIEWED_FIELDS, saleCols, validateSale, validateSubmission, type Submission } from "./review";
+import { createPoint, createRegion, pilotStatus, setDemoCatalog, updatePoint, validatePoint, type PointInput } from "./pilot";
 import { cleanLimits, levelOf, limitFor, lowStockList } from "./lowstock";
 import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
@@ -222,7 +223,12 @@ app.get("/stock", async (c) => {
   const point = c.req.query("point");
   const { results } = await c.env.DB.prepare(
     // Expired loads are not for sale, so customers simply don't see them.
-    `SELECT point_id, product_id, variant, qty, best_before FROM point_stock WHERE qty > 0 AND ${FRESH}${point ? " AND point_id = ?" : ""}`,
+    // Only open fridges and listed products (hidden sample catalog, paused suppliers and hidden products drop out).
+    `SELECT st.point_id, st.product_id, st.variant, st.qty, st.best_before FROM point_stock st
+     JOIN points pt ON pt.id = st.point_id AND pt.active = 1
+     JOIN products p ON p.id = st.product_id AND p.active = 1 AND p.review_status = 'approved'
+     JOIN suppliers s ON s.id = p.supplier_id AND s.status = 'approved'
+     WHERE st.qty > 0 AND ${FRESH.replaceAll("best_before", "st.best_before")}${point ? " AND st.point_id = ?" : ""}`,
   ).bind(...(point ? [point] : [])).all();
   c.header("cache-control", "no-store");
   return c.json(results);
@@ -647,11 +653,36 @@ app.put("/admin/settings", requireUser("admin"), async (c) => {
 // Refrigerator / kiosk owners per pickup point.
 app.get("/admin/points", requireUser("admin"), async (c) => {
   await ensureRent(c.env);
-  const { results } = await c.env.DB.prepare(`SELECT id, name, kind, cells, owner_name, owner_tg_id, owner_payout_method, owner_payout_details, contract_type, contract_fee_bp, rent_monthly, contract_start, owner_invite IS NOT NULL AS invite_open FROM points ORDER BY id`).all<Record<string, unknown>>();
+  const { results } = await c.env.DB.prepare(`SELECT id, name, kind, cells, region_id, address, lat, lng, hours, active, is_demo, owner_name, owner_tg_id, owner_payout_method, owner_payout_details, contract_type, contract_fee_bp, rent_monthly, contract_start, owner_invite IS NOT NULL AS invite_open FROM points ORDER BY id`).all<Record<string, unknown>>();
   return c.json(results.map(({ owner_payout_details, ...p }) => ({
-    ...p, name: json(p.name as string, null), owner_payout: maskPayout(p.owner_payout_method as string | null, owner_payout_details as string | null),
+    ...p, name: json(p.name as string, null), address: json(p.address as string, null), owner_payout: maskPayout(p.owner_payout_method as string | null, owner_payout_details as string | null),
   })));
 });
+// ── Admin: pilot setup (real fridges, regions, sample catalog switch) ──
+app.get("/admin/pilot", requireUser("admin"), async (c) => c.json(await pilotStatus(c.env)));
+app.put("/admin/pilot", requireUser("admin"), async (c) => {
+  const { demoCatalog } = await c.req.json<{ demoCatalog: boolean }>();
+  if (typeof demoCatalog !== "boolean") return bad(c, "bad_value");
+  await setDemoCatalog(c.env, demoCatalog);
+  return c.json(await pilotStatus(c.env));
+});
+app.post("/admin/points", requireUser("admin"), async (c) => {
+  const p = await c.req.json<PointInput>();
+  const err = await validatePoint(c.env, p);
+  if (err) return bad(c, err);
+  return c.json({ id: await createPoint(c.env, p) }, 201);
+});
+app.patch("/admin/points/:id", requireUser("admin"), async (c) => {
+  const p = await c.req.json<PointInput>();
+  const err = await validatePoint(c.env, p);
+  if (err) return bad(c, err);
+  return (await updatePoint(c.env, c.req.param("id")!, p)) ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+app.post("/admin/regions", requireUser("admin"), async (c) => {
+  const r = await createRegion(c.env, (await c.req.json<{ name: { uz?: string; ru?: string; en?: string } }>()).name);
+  return "error" in r ? bad(c, r.error) : c.json(r, 201);
+});
+
 app.put("/admin/points/:id/owner", requireUser("admin"), async (c) => {
   const b = await c.req.json<{ name: string; tgId?: number | null; method: string; details: Record<string, string> }>();
   if (!b.name?.trim()) return bad(c, "name_required");

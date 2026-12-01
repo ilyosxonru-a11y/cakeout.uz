@@ -801,3 +801,21 @@ a.add.off { opacity: .4; pointer-events: none; }
 .ls-fields label { display: inline-flex; align-items: center; gap: 6px; font-size: .88rem; }
 .ls-fields input { width: 64px; text-align: right; }
 .rf-table tr.ls-out td { background: #fff7f9; }
+
+/* ── Admin pilot setup ── */
+.pl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 8px 0 18px; }
+.pl-card { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); padding: 12px 14px; }
+.pl-card.demo-on { border-color: #ecd3a5; background: #fffaf1; }
+.pl-checks { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; font-size: .9rem; }
+.pl-checks li { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
+.pl-checks li.ok { color: var(--ink); }
+.pl-dot { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center; flex-shrink: 0; }
+.pl-checks li.ok .pl-dot { background: var(--pist); border-color: var(--pist); color: #fff; }
+.pl-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 10px 0; }
+.pl-list { display: grid; gap: 8px; margin-bottom: 8px; }
+.pl-list .fs-row.dim { opacity: .55; }
+.pl-form { margin-bottom: 14px; }
+.pl-loc { display: grid; gap: 8px; }
+.pl-map { height: 280px; border-radius: var(--radius-sm); border: 1px solid var(--line); overflow: hidden; cursor: crosshair; }
+.pl-pin { width: 22px; height: 22px; border-radius: 50%; background: var(--rasp); border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+@media (max-width: 720px) { .pl-grid { grid-template-columns: 1fr; } }
