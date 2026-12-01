@@ -9,3 +9,6 @@ next-env.d.ts
 *.tsbuildinfo
 .dev.vars
 .wrangler/
+
+# shared bundles
+docs/*.zip

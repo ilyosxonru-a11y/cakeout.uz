@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CakeOut — Project status and checklist</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  :root { --ink:#2b1d16; --ink2:#5a4639; --muted:#8b776a; --line:#e6dccf; --sand:#f6efe6; --rasp:#c8385a; --rasp-soft:#fbe8ec; --pist:#4f7f5c; --pist-soft:#e6efe7; --honey:#b87414; --honey-soft:#fbefdc; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); font-size: 10.2pt; line-height: 1.45; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 600; margin: 0; }
+  h2 { font-size: 16pt; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 2px solid var(--rasp); break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 14px 0 4px; break-after: avoid; }
+  p { margin: 4px 0 8px; }
+  ul { margin: 2px 0 8px; padding-left: 16px; }
+  li { margin: 2px 0; }
+  section { margin-top: 18px; }
+  .page-break { break-before: page; }
+  .muted { color: var(--muted); }
+  code { font-family: Menlo, Consolas, monospace; font-size: 8.8pt; background: var(--sand); padding: 1px 4px; border-radius: 3px; }
+
+  /* Cover */
+  .cover { padding: 6mm 0 4mm; border-bottom: 1px solid var(--line); margin-bottom: 4mm; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo { width: 40px; height: 40px; border-radius: 10px; background: var(--rasp); color: #fff; display: grid; place-items: center; font: 700 18pt Georgia, serif; }
+  .brand b { font: 600 20pt Georgia, serif; }
+  .brand b span { color: var(--rasp); }
+  .cover h1 { font-size: 24pt; margin: 14px 0 4px; line-height: 1.15; }
+  .cover .sub { font-size: 11pt; color: var(--ink2); margin: 0; }
+  .meta-row { display: flex; gap: 18px; margin-top: 10px; font-size: 9pt; color: var(--muted); }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 4px; }
+  .stat { background: var(--sand); border-radius: 8px; padding: 9px 11px; }
+  .stat b { display: block; font: 600 17pt Georgia, serif; }
+  .stat span { font-size: 8.6pt; color: var(--ink2); }
+
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 9.4pt; }
+  th { text-align: left; font-size: 8.4pt; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; padding: 5px 6px; border-bottom: 1.5px solid var(--line); }
+  td { padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr { break-inside: avoid; }
+  td:first-child { white-space: nowrap; }
+
+  .tag { display: inline-block; font-size: 7.8pt; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+  .live { background: var(--pist-soft); color: var(--pist); }
+  .demo { background: var(--honey-soft); color: var(--honey); }
+  .wait { background: var(--rasp-soft); color: var(--rasp); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+  .card { break-inside: avoid; border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px 6px; }
+  .card h3 { margin-top: 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .card ul { margin-bottom: 2px; }
+  .built .grid2 { gap: 7px 14px; }
+  .built .card { padding: 7px 10px 4px; font-size: 9pt; line-height: 1.38; }
+  .built .card h3 { font-size: 10.5pt; margin-bottom: 2px; }
+  .built .card li { margin: 1px 0; }
+
+  /* Checklist */
+  .check { list-style: none; padding: 0; margin: 4px 0 10px; }
+  .check li { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: start; padding: 6px 0; border-bottom: 1px dashed var(--line); break-inside: avoid; }
+  .box { width: 12px; height: 12px; border: 1.5px solid var(--ink2); border-radius: 3px; margin-top: 2px; }
+  .check li.done .box { background: var(--pist); border-color: var(--pist); }
+  .check b { font-weight: 600; }
+  .check .how { display: block; color: var(--ink2); font-size: 9pt; margin-top: 1px; }
+  .who { font-size: 7.8pt; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--sand); color: var(--ink2); white-space: nowrap; }
+  .who.you { background: var(--rasp-soft); color: var(--rasp); }
+  .who.both { background: var(--honey-soft); color: var(--honey); }
+  .prio { font-size: 8.4pt; color: var(--muted); margin: -2px 0 2px; }
+
+  .note { background: var(--sand); border-left: 3px solid var(--rasp); padding: 7px 11px; border-radius: 0 6px 6px 0; margin: 8px 0; font-size: 9.4pt; break-inside: avoid; }
+  .flow { counter-reset: s; list-style: none; padding: 0; }
+  .flow li { counter-increment: s; padding-left: 26px; position: relative; margin: 5px 0; }
+  .flow li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--rasp); color: #fff; font-size: 8.5pt; font-weight: 700; display: grid; place-items: center; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <div class="brand"><div class="logo">C</div><b>Cake<span>Out</span></b></div>
+  <h1>Project status &amp; checklist</h1>
+  <p class="sub">Take-out cakes, sweets and handmade cookies from regional suppliers, collected from refrigerated lockers and kiosks across Uzbekistan.</p>
+  <div class="meta-row"><span>As of 1 December 2026</span><span>Started 30 November 2026</span><span>Website · Telegram bot, channel, group, Mini Apps · API</span></div>
+</div>
+
+<div class="stats">
+  <div class="stat"><b>28</b><span>updates shipped to the live site</span></div>
+  <div class="stat"><b>3</b><span>Telegram Mini Apps (customer, partner, fridge owner)</span></div>
+  <div class="stat"><b>4</b><span>languages: Uzbek Latin &amp; Cyrillic, Russian, English</span></div>
+  <div class="stat"><b>278</b><span>automated checks passing (247 end-to-end + 31 unit)</span></div>
+</div>
+
+<section>
+  <h2>Where everything lives</h2>
+  <table>
+    <tr><th>What</th><th>Address</th><th>Status</th></tr>
+    <tr><td>Website</td><td>cakeout.uz (GitHub Pages, DNS at Eskiz)</td><td><span class="tag live">Live</span></td></tr>
+    <tr><td>Server (API + database)</td><td>cakeout-api.cakeout-api.workers.dev (Cloudflare Workers + D1)</td><td><span class="tag live">Live</span></td></tr>
+    <tr><td>Telegram bot</td><td>@CakeOutUzBot: sign-in, orders, partner app, owner app, approvals</td><td><span class="tag live">Live</span></td></tr>
+    <tr><td>Telegram channel</td><td>"CakeOut" (private, invite link on the site)</td><td><span class="tag live">Live</span></td></tr>
+    <tr><td>Telegram group</td><td>"CakeOut — Chat" (reviews and questions)</td><td><span class="tag live">Live</span></td></tr>
+    <tr><td>Payments</td><td>Click / Payme / Uzum demo page; approves instantly</td><td><span class="tag demo">Demo</span></td></tr>
+    <tr><td>Fridge door readers</td><td>Server check ready; admin simulator at cakeout.uz/locker/</td><td><span class="tag demo">Simulator</span></td></tr>
+    <tr><td>Code</td><td>GitHub: ilyosxonru-a11y/cakeout.uz (branch main deploys automatically)</td><td><span class="tag live">Live</span></td></tr>
+  </table>
+</section>
+
+<section class="page-break built">
+  <h2>What we built</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>Customer website <span class="tag live">Live</span></h3>
+      <ul>
+        <li>Patisserie-style design with real photos; cake hero, then a pickup map that opens full screen.</li>
+        <li>Catalog by category; product pages with photos, supplier, ready time, weight.</li>
+        <li>Ingredients, allergens, nutrition and calories per portion and per whole cake.</li>
+        <li>Four languages: Uzbek (Latin and Cyrillic), Russian, English.</li>
+        <li>Cart split by supplier; "My orders" with live status.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Map &amp; pickup points <span class="tag live">Live</span></h3>
+      <ul>
+        <li>8 demo points in Tashkent, Samarkand, Bukhara, Fergana (lockers and kiosks).</li>
+        <li>Tap a pin to see what's available there, with stock left and add-to-cart.</li>
+        <li>Full-screen map with the point panel floating on top.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Telegram <span class="tag live">Live</span></h3>
+      <ul>
+        <li>One bot for everything: /start, /partner, /owner, /help (Uzbek and Russian).</li>
+        <li>Sign in with Telegram on the site; automatic sign-in inside the Mini App.</li>
+        <li>Channel and group linked from the site; review button goes to the group.</li>
+        <li>Bot messages for paid, ready and collected orders, with the QR button.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Sale options &amp; fridge stock <span class="tag live">Live</span></h3>
+      <ul>
+        <li>Each product can be sold whole, as ready-cut portions, and/or by weight (per kg, in 100 g steps).</li>
+        <li>Weight is always shown: per item, per portion, and the cart total.</li>
+        <li>Customers see what's left in each fridge: whole items, portions, kilograms.</li>
+        <li>Orders hold stock; unpaid orders give it back after 30 minutes or on cancel.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Payment &amp; door QR <span class="tag demo">Demo payment</span></h3>
+      <ul>
+        <li>Checkout opens a payment page in Click / Payme / Uzum colours; "Pay" approves at once.</li>
+        <li>Customer gets a signed QR plus a 6-digit backup code (site, My orders, bot).</li>
+        <li>The QR opens only the right fridge, only once; the order becomes "collected".</li>
+        <li>Real Telegram Payments flow is already wired, waiting for merchant tokens.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Money split <span class="tag live">Live (ledger)</span></h3>
+      <ul>
+        <li>Each paid order splits: 1% CakeOut, 1% fridge owner, rest to the supplier.</li>
+        <li>Percentages changeable by admin; frozen on each order.</li>
+        <li>Suppliers and owners must connect a payout account (bank or Click/Payme wallet).</li>
+        <li>Admin marks payouts as paid; everyone sees balances and monthly income.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Partner (supplier) Mini App <span class="tag live">Live</span></h3>
+      <ul>
+        <li>Login, apply, help; tabs Home / Orders / Menu / Booking / Account / Help.</li>
+        <li>Incoming orders with Accept / Reject / Ready buttons (also in the bot).</li>
+        <li>Book fridge cells in advance (tomorrow to 30 days ahead).</li>
+        <li>"Load the fridge": enter whole, portions or kg put in each fridge.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Product approval <span class="tag live">Live</span></h3>
+      <ul>
+        <li>Suppliers send 1–5 photos, description, ingredients, allergens, weight, portions.</li>
+        <li>Nothing is listed, cooked or loaded into a fridge before CakeOut approves.</li>
+        <li>Admins approve or reject in Telegram (buttons) or on the admin page.</li>
+        <li>Price and sale-option changes skip review; content changes go back to review.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Fridge owner Mini App <span class="tag live">Live</span></h3>
+      <ul>
+        <li>Contracts per fridge: fixed monthly rent (accrued daily) or % of sales.</li>
+        <li>Owners join with a one-time invite link from the admin page.</li>
+        <li>Balance, monthly income and payout account in their app.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Admin page <span class="tag live">Live</span></h3>
+      <ul>
+        <li>Product review, supplier applications, fees, report, balances, payouts.</li>
+        <li>Fridge owners, contracts, invites and cell capacity; all bookings.</li>
+        <li>Fridge door simulator (scan QR with camera or type the code).</li>
+        <li>"Connect bot to server" button re-registers the bot webhook and commands.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="page-break built">
+  <h2>Added on 1 December (afternoon)</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>Freshness dates <span class="tag live">Live</span></h3>
+      <ul>
+        <li>Each product has a shelf life; each fridge load gets a "best before" (set by the partner or filled in automatically).</li>
+        <li>Expired items disappear from the site and can't be ordered.</li>
+        <li>Hourly check: the supplier gets a bot reminder 3 hours before expiry and again after ("please collect").</li>
+        <li>Customers see "Fresh until …" on each option (amber under 6 hours).</li>
+        <li>Partner app: date per load, expired rows in red with a "Collected" button.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Refunds <span class="tag live">Live</span></h3>
+      <ul>
+        <li>Admin "Refunds" section: orders waiting for a decision (supplier rejected items), search any order, recent refunds.</li>
+        <li>Refund a whole order or single lines (portions, pieces, grams), with a reason and a confirm step.</li>
+        <li>Balances of CakeOut, fridge owner and supplier adjust exactly, even after a payout.</li>
+        <li>Uncollected items can go back into the fridge; a fully refunded QR no longer opens the door.</li>
+        <li>Customer and supplier get a Telegram message; My orders shows the refund.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Low-stock alerts <span class="tag live">Live</span></h3>
+      <ul>
+        <li>After a paid order, the supplier gets a "Running low" or "Sold out" message for that fridge, once per drop.</li>
+        <li>Restocking, cancels and refunds re-arm the alert.</li>
+        <li>Partners set their own warning levels (default 1 whole, 3 portions, 0.5 kg).</li>
+        <li>Admin "Running low" list across all fridges, emptiest first.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Pilot setup tools <span class="tag live">Live</span></h3>
+      <ul>
+        <li>Readiness checklist on the admin page (fridges, owners, suppliers, products, stock, samples hidden).</li>
+        <li>Add / edit / switch off real fridges; click the exact spot on a map; add new regions.</li>
+        <li>One switch hides the 8 sample fridges and 5 sample bakeries (and everything they sell), or brings them back.</li>
+        <li>Samples are still visible on the live site until you hide them.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="page-break">
+  <h2>Timeline</h2>
+  <table>
+    <tr><th>Date</th><th>Release</th></tr>
+    <tr><td>30 Nov</td><td>Project scaffold, Phase 0 demo website (Next.js), GitHub Pages deploy, Eskiz DNS, map fix</td></tr>
+    <tr><td>30 Nov</td><td>Ingredients, allergens and nutrition; English and Uzbek Cyrillic</td></tr>
+    <tr><td>30 Nov</td><td>Redesign: patisserie look, real photos, new map</td></tr>
+    <tr><td>1 Dec</td><td>Big home map, Telegram sign-in, Telegram hub, reviews; real bot, channel and group connected</td></tr>
+    <tr><td>1 Dec</td><td>Home: cake hero back, smaller map that opens full screen; Partners page</td></tr>
+    <tr><td>1 Dec</td><td>Phase 1: API on Cloudflare Workers + D1; website connected to the API; went live</td></tr>
+    <tr><td>1 Dec</td><td>Payment split, supplier payout accounts, fridge owner fees, ledger</td></tr>
+    <tr><td>1 Dec</td><td>Partner Mini App with fridge bookings and help</td></tr>
+    <tr><td>1 Dec</td><td>Fridge owner accounts, contracts and monthly income for everyone</td></tr>
+    <tr><td>1 Dec</td><td>Product approval with photos</td></tr>
+    <tr><td>1 Dec</td><td>Demo payments, door QR, portions / kg sales, fridge stock, door simulator</td></tr>
+    <tr><td>1 Dec</td><td>Freshness dates: best-before per fridge load, expired items hidden, supplier reminders</td></tr>
+    <tr><td>1 Dec</td><td>Refunds for admins: whole orders or single lines, exact balance adjustments</td></tr>
+    <tr><td>1 Dec</td><td>Low-stock alerts for partners; "Running low" list for admins</td></tr>
+    <tr><td>1 Dec</td><td>Pilot setup: real fridges from the admin page, sample-catalog switch</td></tr>
+  </table>
+
+  <h2 style="margin-top:18px">How to test today</h2>
+  <ol class="flow">
+    <li><b>Customer:</b> sign in with Telegram, choose a pickup point, add portions of a cake and cookies by weight.</li>
+    <li><b>Pay:</b> in the cart press Pay, then "To'lash" on the Click / Payme / Uzum page. The QR appears and the bot sends it too.</li>
+    <li><b>Door:</b> as admin open Admin → "Fridge door (simulator)", pick the same fridge, scan the QR or type the 6-digit code. Another fridge refuses it.</li>
+    <li><b>Partner:</b> /partner in the bot. Add a product with photos; approve it as admin; then load the fridge in the "Booking" tab.</li>
+    <li><b>Fridge owner:</b> create an invite on the admin page, open the link with another account, check income in /owner.</li>
+    <li><b>Refund:</b> on the admin page, "Refunds" → type the order number → choose lines, write a reason, confirm.</li>
+    <li><b>Freshness &amp; low stock:</b> in the partner app set a best-before a few hours ahead and a warning level, then buy from that fridge — the bot sends the reminders.</li>
+  </ol>
+  <div class="note">Demo payments are switched on (<code>DEMO_PAYMENTS = "1"</code>), so every payment is approved instantly and no real money moves. In demo mode the QR works right after payment; in live mode it works once the supplier marks the order ready.</div>
+</section>
+
+<section class="page-break">
+  <h2>Checklist — what's still waiting</h2>
+  <p class="muted">Tick boxes as you go. <span class="who you">You</span> = needs your accounts or decisions · <span class="who">Claude</span> = build work · <span class="who both">Both</span> = you provide, I connect.</p>
+
+  <h3>1 · Real payments</h3>
+  <p class="prio">Needed before taking real money</p>
+  <ul class="check">
+    <li><span class="box"></span><span><b>Get merchant accounts with Click, Payme and/or Uzum</b><span class="how">Apply as a business and request Telegram Payments tokens (via @BotFather → Payments).</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Save the payment tokens on the server</b><span class="how">Run <code>npx wrangler secret put PAYMENT_TOKEN_CLICK</code> (and PAYME / UZUM) in apps/api and paste the token. Never put tokens in chat or code.</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Switch from demo to real payments</b><span class="how">Turn off DEMO_PAYMENTS, set payments to live on the site, redeploy, and test one small real payment.</span></span><span class="who both">Both</span></li>
+    <li><span class="box"></span><span><b>Who returns the money</b><span class="how">The refund screen is built. With real payments, someone must return the money in the Click / Payme / Uzum merchant cabinet before confirming — decide who.</span></span><span class="who you">You</span></li>
+  </ul>
+
+  <h3>2 · Fridges and door readers</h3>
+  <ul class="check">
+    <li><span class="box"></span><span><b>Choose the QR reader and door lock controller</b><span class="how">Any device that can read a QR, call the internet (HTTPS) and switch the lock relay.</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Create the device key</b><span class="how"><code>npx wrangler secret put LOCKER_KEY</code>. Readers send it with each scan to <code>POST /locker/scan</code>.</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Connect the first real reader</b><span class="how">Pilot one fridge; per-fridge keys, offline fallback and an "opened" log for each door.</span></span><span class="who both">Both</span></li>
+    <li><span class="box"></span><span><b>Add the real fridges</b><span class="how">Admin page → "Pilot setup" → Add fridge: name, address, hours, cells, click the spot on the map.</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Invite real fridge owners</b><span class="how">Set each contract (rent or %), send invite links, owners connect payout accounts.</span></span><span class="who you">You</span></li>
+  </ul>
+
+  <h3>3 · Suppliers and catalog</h3>
+  <ul class="check">
+    <li><span class="box"></span><span><b>Onboard real suppliers</b><span class="how">They apply in /partner, connect a payout account, submit products with photos; you approve.</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Hide the sample catalog at launch</b><span class="how">When the readiness checklist is green, press "Hide samples" in Pilot setup. It can be undone any time.</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Delivery to fridges</b><span class="how">Decide who carries cakes to fridges and when; link deliveries to cell bookings.</span></span><span class="who you">You</span></li>
+  </ul>
+
+  <h3>4 · Money</h3>
+  <ul class="check">
+    <li><span class="box"></span><span><b>Confirm fees</b><span class="how">Defaults are 1% CakeOut + 1% fridge owner; change any time on the admin page.</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Pay suppliers and owners</b><span class="how">Transfers are made by you today; the admin page shows what is owed and marks it paid. Automate later if the bank offers an API.</span></span><span class="who you">You</span></li>
+  </ul>
+
+  <h3>5 · Telegram</h3>
+  <ul class="check">
+    <li><span class="box"></span><span><b>Public usernames for channel and group</b><span class="how">Planned @cakeout_uz and @cakeout_chat; set in Telegram (channel/group settings → Type → Public).</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Bot profile</b><span class="how">Profile photo, description and "About" text in @BotFather.</span></span><span class="who you">You</span></li>
+    <li><span class="box"></span><span><b>Full live test with your accounts</b><span class="how">Customer, partner, owner and admin flows on cakeout.uz and inside Telegram.</span></span><span class="who you">You</span></li>
+  </ul>
+
+  <h3>6 · Next improvements (suggested)</h3>
+  <ul class="check">
+    <li><span class="box"></span><span><b>Delivery runs for partners</b><span class="how">Plan who restocks which fridge and when, based on low-stock and freshness alerts.</span></span><span class="who">Claude</span></li>
+    <li><span class="box"></span><span><b>Reviews on the website</b><span class="how">Rate an order after pickup; show ratings on products and suppliers.</span></span><span class="who">Claude</span></li>
+    <li><span class="box"></span><span><b>Visitor and sales analytics</b><span class="how">Simple dashboard of visits, orders and best sellers per fridge.</span></span><span class="who">Claude</span></li>
+  </ul>
+
+  <h3>Done ✓</h3>
+  <ul class="check">
+    <li class="done"><span class="box"></span><span><b>Domain, website, GitHub Pages, Eskiz DNS</b></span><span class="who">Done</span></li>
+    <li class="done"><span class="box"></span><span><b>Bot, channel, group, sign-in, customer Mini App</b></span><span class="who">Done</span></li>
+    <li class="done"><span class="box"></span><span><b>Server and database live</b></span><span class="who">Done</span></li>
+    <li class="done"><span class="box"></span><span><b>Payment split, payout accounts, partner app, owner app, product approval</b></span><span class="who">Done</span></li>
+    <li class="done"><span class="box"></span><span><b>Demo payments, door QR, portions / kg, fridge stock, door simulator</b></span><span class="who">Done</span></li>
+    <li class="done"><span class="box"></span><span><b>Freshness dates and expiry reminders</b></span><span class="who">Done</span></li>
+    <li class="done"><span class="box"></span><span><b>Refund screen for admins</b></span><span class="who">Done</span></li>
+    <li class="done"><span class="box"></span><span><b>Low-stock alerts and running-low list</b></span><span class="who">Done</span></li>
+    <li class="done"><span class="box"></span><span><b>Pilot setup tools (real fridges, sample switch)</b></span><span class="who">Done</span></li>
+  </ul>
+</section>
+
+</body>
+</html>
