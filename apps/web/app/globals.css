@@ -793,3 +793,11 @@ a.add.off { opacity: .4; pointer-events: none; }
 .order-items li.refunded { text-decoration: line-through; color: var(--muted); }
 .status.st-refunded { background: var(--sand); color: var(--ink-2); }
 .rf-form > label:not(.check) { display: grid; gap: 4px; max-width: 520px; }
+
+/* ── Low-stock limits / admin list ── */
+.ls-box { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--paper); display: grid; gap: 8px; }
+.ls-head { display: grid; gap: 2px; }
+.ls-fields { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.ls-fields label { display: inline-flex; align-items: center; gap: 6px; font-size: .88rem; }
+.ls-fields input { width: 64px; text-align: right; }
+.rf-table tr.ls-out td { background: #fff7f9; }

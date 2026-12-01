@@ -3,6 +3,7 @@ import type { Env } from "./env";
 import { json } from "./env";
 import { esc, fmtSum, sendMessage } from "./telegram";
 import { splitPart, type Fees } from "./money";
+import { checkLowStock } from "./lowstock";
 
 type L10n = { uz: string; ru: string; en: string };
 export type SupplierStatus = "accepted" | "ready" | "handed_over" | "rejected";
@@ -104,6 +105,7 @@ export async function onPaid(env: Env, orderId: string, chargeId: string) {
       { text: T.reject[sl], callback_data: `rej:${o.id}:${sid}` },
     ], [{ text: T.readyBtn[sl], callback_data: `rdy:${o.id}:${sid}` }]]);
   }
+  await checkLowStock(env, orderId); // tell suppliers if this order left their fridge low
 }
 
 /**

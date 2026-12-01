@@ -477,6 +477,7 @@ export function FridgeStock({ supplier }: { supplier: ApiSupplier }) {
       <div className="chips">
         {myPoints.map((p) => <button key={p.id} className={`chip ${pointId === p.id ? "on" : ""}`} onClick={() => setPointId(p.id)}>{l(p.name)}</button>)}
       </div>
+      <LowStockLimits />
       {!lines.length && <p className="muted">{t("fs_none")}</p>}
       <div className="fs-list">
         {lines.map(({ p, v }) => {
@@ -511,5 +512,36 @@ export function FridgeStock({ supplier }: { supplier: ApiSupplier }) {
       </div>
       {err && <div className="notice">{t(`err_${err}` as Key) || err}</div>}
     </section>
+  );
+}
+
+/** When the bot warns that a fridge is running low (per way of selling). */
+function LowStockLimits() {
+  const { t, showToast } = useStore();
+  const [v, setV] = useState<{ whole: string; portion: string; kg: string } | null>(null);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    api<{ whole: number; portion: number; kgG: number }>("/provider/low-stock")
+      .then((r) => setV({ whole: String(r.whole), portion: String(r.portion), kg: String(r.kgG / 1000) })).catch(() => {});
+  }, []);
+  if (!v) return null;
+  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement>) => { setV({ ...v, [k]: e.target.value }); setDirty(true); };
+  const save = async () => {
+    try {
+      await api("/provider/low-stock", { method: "PUT", body: { whole: Math.round(Number(v.whole)), portion: Math.round(Number(v.portion)), kgG: Math.round(Number(v.kg.replace(",", ".")) * 1000) } });
+      setDirty(false);
+      showToast(t("ls_saved"));
+    } catch { showToast(t("err_bad_limits")); }
+  };
+  return (
+    <div className="ls-box">
+      <div className="ls-head"><b>{t("ls_title")}</b><span className="meta">{t("ls_hint")}</span></div>
+      <div className="ls-fields">
+        <label>{t("v_whole")} ≤<input inputMode="numeric" value={v.whole} onChange={set("whole")} /><span className="meta">{t("fs_pcs")}</span></label>
+        <label>{t("v_portion")} ≤<input inputMode="numeric" value={v.portion} onChange={set("portion")} /><span className="meta">{t("fs_pcs")}</span></label>
+        <label>{t("v_kg")} ≤<input inputMode="decimal" value={v.kg} onChange={set("kg")} /><span className="meta">kg</span></label>
+        <button className="btn small" disabled={!dirty} onClick={save}>{t("save")}</button>
+      </div>
+    </div>
   );
 }

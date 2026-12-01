@@ -9,6 +9,7 @@ import { cleanPayout, maskPayout, validFees } from "./money";
 import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
 import { claimOwner, ensureRent, ownerSummary, platformMonthly, supplierMonthly } from "./owners";
 import { decideReview, MAX_PHOTO_BYTES, notifyReview, REVIEWED_FIELDS, saleCols, validateSale, validateSubmission, type Submission } from "./review";
+import { cleanLimits, levelOf, limitFor, lowStockList } from "./lowstock";
 import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
 import { cancelOrder, needsStock, openableStatuses, parseQr, putBackStock, qrPayload, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
@@ -232,7 +233,7 @@ app.get("/provider/stock", requireUser("provider", "admin"), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(
-    `SELECT st.point_id, st.product_id, st.variant, st.qty, st.updated_at, st.best_before, (st.best_before IS NOT NULL AND st.best_before <= datetime('now')) AS expired FROM point_stock st JOIN products p ON p.id = st.product_id WHERE p.supplier_id = ? ORDER BY st.point_id`,
+    `SELECT st.point_id, st.product_id, st.variant, st.qty, st.updated_at, st.best_before, st.low_notified, (st.best_before IS NOT NULL AND st.best_before <= datetime('now')) AS expired FROM point_stock st JOIN products p ON p.id = st.product_id WHERE p.supplier_id = ? ORDER BY st.point_id`,
   ).bind(sid).all();
   return c.json(results);
 });
@@ -247,6 +248,7 @@ app.put("/provider/stock", requireUser("provider", "admin"), async (c) => {
   if (!p) return bad(c, "not_found", 404);
   if (p.review_status !== "approved") return bad(c, "not_approved", 409); // nothing goes in the fridge before approval
   if (!unitOf(p, b.variant)) return bad(c, "variant_not_sold");
+  const lim = await c.env.DB.prepare(`SELECT low_whole, low_portion, low_kg_g FROM suppliers WHERE id = ?`).bind(sid).first<{ low_whole: number; low_portion: number; low_kg_g: number }>();
   const pt = await c.env.DB.prepare(`SELECT region_id FROM points WHERE id = ? AND active = 1`).bind(b.pointId).first<{ region_id: string }>();
   if (!pt || !json<string[]>(p.regions, []).includes(pt.region_id)) return bad(c, "bad_point");
   // Best before: given by the partner (future, within the max shelf life), else keep a still-fresh
@@ -264,10 +266,10 @@ app.put("/provider/stock", requireUser("provider", "admin"), async (c) => {
   }
   // qty: pieces for whole/portion, grams for kg. A new date resets the reminders.
   await c.env.DB.prepare(
-    `INSERT INTO point_stock (point_id, product_id, variant, qty, best_before) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(point_id, product_id, variant) DO UPDATE SET qty = excluded.qty, best_before = excluded.best_before,
+    `INSERT INTO point_stock (point_id, product_id, variant, qty, best_before, low_notified) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(point_id, product_id, variant) DO UPDATE SET qty = excluded.qty, best_before = excluded.best_before, low_notified = excluded.low_notified,
        expiry_notified = CASE WHEN point_stock.best_before IS excluded.best_before THEN point_stock.expiry_notified ELSE 0 END, updated_at = datetime('now')`,
-  ).bind(b.pointId, b.productId, b.variant, b.qty, bestBefore).run();
+  ).bind(b.pointId, b.productId, b.variant, b.qty, bestBefore, levelOf(b.qty, lim ? limitFor(lim, b.variant) : 0, b.variant)).run(); // the partner knows what they just set: no alert for it
   return c.json({ ok: true, bestBefore });
 });
 
@@ -289,6 +291,24 @@ app.post("/admin/orders/:id/refund", requireUser("admin"), async (c) => {
 
 // Admin: run the freshness check now (it also runs every hour).
 app.post("/admin/freshness/check", requireUser("admin"), async (c) => c.json(await checkFreshness(c.env)));
+
+// Partner: when to warn about low stock (whole items, portions, grams).
+app.get("/provider/low-stock", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const r = await c.env.DB.prepare(`SELECT low_whole AS whole, low_portion AS portion, low_kg_g AS kgG FROM suppliers WHERE id = ?`).bind(sid).first();
+  return c.json(r);
+});
+app.put("/provider/low-stock", requireUser("provider", "admin"), async (c) => {
+  const sid = await mySupplierId(c);
+  if (!sid) return bad(c, "not_a_supplier", 403);
+  const l = cleanLimits(await c.req.json());
+  if (!l) return bad(c, "bad_limits");
+  await c.env.DB.prepare(`UPDATE suppliers SET low_whole = ?, low_portion = ?, low_kg_g = ? WHERE id = ?`).bind(l.whole, l.portion, l.kgG, sid).run();
+  return c.json(l);
+});
+// Admin: fridges running low right now.
+app.get("/admin/low-stock", requireUser("admin"), async (c) => c.json(await lowStockList(c.env)));
 
 // ── Refrigerator QR reader: open the door for a valid, paid, not-yet-collected order ──
 app.post("/locker/scan", async (c) => {

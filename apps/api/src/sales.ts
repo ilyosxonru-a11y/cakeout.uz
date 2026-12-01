@@ -2,6 +2,7 @@
 import type { Env } from "./env";
 import { json } from "./env";
 import { FRESH } from "./freshness";
+import { rearmLowStock } from "./lowstock";
 
 export type Variant = "whole" | "portion" | "kg";
 export const VARIANTS: Variant[] = ["whole", "portion", "kg"];
@@ -42,6 +43,7 @@ export async function putBackStock(env: Env, pointId: string, productId: string,
     `INSERT INTO point_stock (point_id, product_id, variant, qty) VALUES (?, ?, ?, ?)
      ON CONFLICT(point_id, product_id, variant) DO UPDATE SET qty = qty + excluded.qty, updated_at = datetime('now')`,
   ).bind(pointId, productId, v, stockUnits(v, qty)).run();
+  await rearmLowStock(env, pointId, productId, v);
 }
 
 /** Cancel an unpaid order and return its reserved stock to the refrigerator. */
