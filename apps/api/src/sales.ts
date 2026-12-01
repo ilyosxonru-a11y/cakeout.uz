@@ -66,20 +66,5 @@ export async function releaseStale(env: Env) {
   for (const o of results) await cancelOrder(env, o.id);
 }
 
-// ── Pickup QR: "CO1.<orderId>.<code>.<sig>", signed so it can't be forged or edited ──
-async function sig(secret: string, data: string) {
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const b = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`qr:${data}`)));
-  return [...b.slice(0, 6)].map((x) => x.toString(16).padStart(2, "0")).join("");
-}
-export async function qrPayload(env: Env, orderId: string, code: string) {
-  return `CO1.${orderId}.${code}.${await sig(env.SESSION_SECRET, `${orderId}.${code}`)}`;
-}
-export async function parseQr(env: Env, payload: string): Promise<{ orderId: string; code: string } | null> {
-  const m = payload.trim().match(/^CO1\.([A-Z0-9]{8})\.(\d{6})\.([0-9a-f]{12})$/);
-  if (!m) return null;
-  return (await sig(env.SESSION_SECRET, `${m[1]}.${m[2]}`)) === m[3] ? { orderId: m[1], code: m[2] } : null;
-}
-
 /** Which order states let the QR open the door: demo mode right after payment, live only once ready. */
 export const openableStatuses = (env: Env) => (env.DEMO_PAYMENTS === "1" ? ["paid", "preparing", "ready"] : ["ready"]);

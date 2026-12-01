@@ -75,8 +75,9 @@ export default function OrdersPage() {
                   ))}
                 </div>
                 {o.status === "picked_up" && o.picked_up_at && <div className="meta"><Icon name="check" size={14} />{t("collected_at", { t: fmtStamp(o.picked_up_at, lang) })}</div>}
+                {o.pickup_state === "expired" && <div className="notice">{t("pickup_expired")}</div>}
                 {o.qr && o.status !== "picked_up" ? (
-                  <QrTicket qr={o.qr} code={o.pickup_code} point={point ? l(point.name) : o.point_id} cell={o.cell} />
+                  <QrTicket qr={o.qr} code={o.pickup_code} point={point ? l(point.name) : o.point_id} cell={o.cell} expiresAt={o.pickup_expires_at} />
                 ) : o.pickup_code && o.status !== "picked_up" && (
                   <div className="ticket order-ticket">
                     <div className="ticket-head"><span className="ok"><Icon name="check" size={15} /></span>{t("your_code")}</div>

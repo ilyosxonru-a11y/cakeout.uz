@@ -26,6 +26,8 @@ export default function CartPage() {
   // Live mode: the order exists on the server and waits for payment in Telegram.
   const [placed, setPlaced] = useState<{ id: string; payUrl: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // One key per checkout attempt: a double tap or a retry after a network error can't create a second order.
+  const [idemKey, setIdemKey] = useState(() => crypto.randomUUID());
   const [err, setErr] = useState<string | null>(null);
 
   type Line = { key: string; p: Product; variant: Variant; qty: number; price: number; weightG: number | null; left: number };
@@ -156,9 +158,11 @@ export default function CartPage() {
                 setBusy(true);
                 try {
                   const r = await api<{ id: string; payUrl: string; demo?: boolean }>("/orders", {
+                    headers: { "idempotency-key": idemKey },
                     body: { pointId, payMethod: pay.toLowerCase(), phone: user ? undefined : phone, items: lines.map((x) => ({ productId: x.p.id, variant: x.variant, qty: x.qty })) },
                   });
                   clear();
+                  setIdemKey(crypto.randomUUID());
                   refreshStock();
                   // Demo payments: our own pay page approves instantly and shows the door QR.
                   if (r.demo) return router.push(`/pay/?order=${r.id}&method=${pay.toLowerCase()}`);

@@ -62,7 +62,7 @@ export default function PayPage() {
         <div className="empty-ico" style={{ background: "var(--pist-soft)", color: "var(--pist)" }}><Icon name="check" size={40} /></div>
         <h1>{t("pay_ok")}</h1>
         <p className="muted">{t("pay_order")} #{order.id} · {formatPrice(order.total, lang)}</p>
-        <QrTicket qr={order.qr} code={order.pickup_code} point={point ? l(point.name) : order.point_id} cell={order.cell} />
+        <QrTicket qr={order.qr} code={order.pickup_code} point={point ? l(point.name) : order.point_id} cell={order.cell} expiresAt={order.pickup_expires_at} />
         <Link href="/orders/" className="btn ghost">{t("my_orders")}</Link>
       </div>
     );

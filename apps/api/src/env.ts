@@ -12,10 +12,10 @@ export type Env = {
   /** "1" = demo payments: the pay page approves instantly (until real Click/Payme are installed). */
   DEMO_PAYMENTS?: string;
   /** Shared key the refrigerators' QR readers send with each scan. */
-  LOCKER_KEY?: string;
   /** "1" in local dev: log Telegram API calls instead of sending them. */
   TG_DRY_RUN?: string;
-  DEV_LOGIN_KEY?: string; // staging only: required header for POST /auth/dev
+  DEV_LOGIN_KEY?: string;
+  PICKUP_SECRET?: string; // optional: separate secret for pickup codes and device keys (defaults to SESSION_SECRET) // staging only: required header for POST /auth/dev
 };
 
 export type Role = "customer" | "provider" | "admin";

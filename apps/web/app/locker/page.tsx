@@ -111,7 +111,7 @@ export default function LockerPage() {
           )}
           <form className="lk-form" onSubmit={(e) => { e.preventDefault(); scan(code); }}>
             <label>{t("lk_paste")}
-              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="CO1.XXXXXXXX.123456.… / 123456" autoComplete="off" />
+              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="CO2.XXXXXXXX.… / 123456" autoComplete="off" />
             </label>
             <button className="btn" disabled={busy || !code.trim()}>{t("lk_scan")}</button>
           </form>

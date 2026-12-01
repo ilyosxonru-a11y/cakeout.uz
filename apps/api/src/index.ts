@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { readSession, safeEqual, signSession, verifyInitData, verifyLoginWidget, type TgUser } from "./auth";
 import { handleUpdate } from "./bot";
-import { isAdminId, json, newOrderId, newPickupCode, type Env, type UserRow } from "./env";
+import { isAdminId, json, newOrderId, type Env, type UserRow } from "./env";
 import { getFees, onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
 import { cleanPayout, maskPayout, validFees } from "./money";
 import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
@@ -13,7 +13,8 @@ import { createPoint, createRegion, pilotStatus, setDemoCatalog, updatePoint, va
 import { cleanLimits, levelOf, limitFor, lowStockList } from "./lowstock";
 import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
-import { cancelOrder, needsStock, openableStatuses, parseQr, putBackStock, qrPayload, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
+import { cancelOrder, needsStock, openableStatuses, putBackStock, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
+import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, issueCredential, pruneRateLimits, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
 import { esc, sendMessage, tg } from "./telegram";
 
 type Vars = { user: UserRow };
@@ -32,7 +33,7 @@ app.onError((err, c) => {
   return c.json({ error: "server_error" }, 500);
 });
 
-const bad = (c: Context, error: string, status: 400 | 401 | 403 | 404 | 409 = 400) => c.json({ error }, status);
+const bad = (c: Context, error: string, status: 400 | 401 | 403 | 404 | 409 | 429 = 400) => c.json({ error }, status);
 
 // ── Auth middleware ──
 async function loadUser(c: Context<{ Bindings: Env; Variables: Vars }>) {
@@ -90,14 +91,21 @@ app.get("/catalog", async (c) => {
 });
 
 // ── Sign-in ──
+// Failed logins per IP: 20 per 10 minutes, then wait. Successful logins aren't limited.
+const ipOf = (c: Context<{ Bindings: Env; Variables: Vars }>) => c.req.header("cf-connecting-ip") ?? "local";
+async function loginResult(c: Context<{ Bindings: Env; Variables: Vars }>, u: TgUser | null) {
+  if (u) return upsertAndIssue(c, u);
+  await hit(c.env, `login-fail:${ipOf(c)}`, 20, 600);
+  return bad(c, "invalid_login", 401);
+}
 app.post("/auth/telegram", async (c) => {
-  const u = await verifyLoginWidget(await c.req.json(), c.env.BOT_TOKEN);
-  return u ? upsertAndIssue(c, u) : bad(c, "invalid_login", 401);
+  if (await blocked(c.env, `login-fail:${ipOf(c)}`, 20, 600)) return bad(c, "too_many_attempts", 429);
+  return loginResult(c, await verifyLoginWidget(await c.req.json(), c.env.BOT_TOKEN));
 });
 app.post("/auth/webapp", async (c) => {
+  if (await blocked(c.env, `login-fail:${ipOf(c)}`, 20, 600)) return bad(c, "too_many_attempts", 429);
   const { initData } = await c.req.json<{ initData: string }>();
-  const u = await verifyInitData(initData ?? "", c.env.BOT_TOKEN);
-  return u ? upsertAndIssue(c, u) : bad(c, "invalid_login", 401);
+  return loginResult(c, await verifyInitData(initData ?? "", c.env.BOT_TOKEN));
 });
 /** Local testing only: the Telegram widget can't run on localhost. Disabled unless TG_DRY_RUN=1. */
 app.post("/auth/dev", async (c) => {
@@ -127,7 +135,29 @@ type NewOrder = { pointId: string; payMethod: "click" | "payme" | "uzum"; phone?
 
 app.post("/orders", requireUser(), async (c) => {
   const u = c.get("user");
-  const body = await c.req.json<NewOrder>();
+  if (!(await hit(c.env, `orders:${u.tg_id}`, 20, 60))) return bad(c, "too_many_requests", 429);
+  // Idempotency-Key: retries of the same checkout (double tap, flaky network) return the first order instead of a new one.
+  const key = c.req.header("idempotency-key");
+  if (key !== undefined && !validIdemKey(key)) return bad(c, "bad_idempotency_key");
+  if (key) {
+    const claim = await claimIdemKey(c.env, u.tg_id, key);
+    if (claim === "in_progress") return bad(c, "order_in_progress", 409);
+    if (claim !== "new") {
+      const o = await c.env.DB.prepare(`SELECT id, total, pay_method FROM orders WHERE id = ? AND user_tg_id = ?`).bind(claim.orderId, u.tg_id).first<{ id: string; total: number; pay_method: string }>();
+      if (o) return c.json({ ...payLinks(c.env, o.id, o.pay_method), id: o.id, total: o.total, replayed: true });
+    }
+  }
+  const res = await createOrder(c, u, await c.req.json<NewOrder>());
+  if (key) await finishIdemKey(c.env, u.tg_id, key, res.status === 201 ? ((await res.clone().json()) as { id: string }).id : null);
+  return res;
+});
+
+const payLinks = (env: Env, id: string, method: string) => {
+  const demo = env.DEMO_PAYMENTS === "1";
+  return { demo, payUrl: demo ? `${env.SITE_ORIGIN}/pay/?order=${id}&method=${method}` : `https://t.me/${env.BOT_USERNAME}?start=pay_${id}` };
+};
+
+async function createOrder(c: Context<{ Bindings: Env; Variables: Vars }>, u: UserRow, body: NewOrder) {
   if (!["click", "payme", "uzum"].includes(body.payMethod)) return bad(c, "bad_pay_method");
   const items = (body.items ?? []).map((i) => ({ ...i, variant: (i.variant ?? "whole") as Variant }))
     .filter((i) => Number.isInteger(i.qty) && i.qty > 0 && i.qty <= 100 && VARIANTS.includes(i.variant));
@@ -169,17 +199,13 @@ app.post("/orders", requireUser(), async (c) => {
   const total = lines.reduce((a, l) => a + l.unit.price * l.qty, 0);
   await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO orders (id, user_tg_id, point_id, pay_method, total, pickup_code, phone) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .bind(id, u.tg_id, point.id, body.payMethod, total, newPickupCode(), body.phone ?? null),
+      .bind(id, u.tg_id, point.id, body.payMethod, total, "", body.phone ?? null), // pickup codes live in pickup_credentials (hashed)
     ...lines.map((l) => c.env.DB.prepare(
       `INSERT INTO order_items (order_id, product_id, variant, supplier_id, qty, price, unit_weight_g, name, reserved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, l.productId, l.variant, l.p.supplier_id, l.qty, l.unit.price, l.unit.weightG, l.p.name, l.stock ? 1 : 0)),
   ]);
-  const demo = c.env.DEMO_PAYMENTS === "1";
-  return c.json({
-    id, total, demo,
-    payUrl: demo ? `${c.env.SITE_ORIGIN}/pay/?order=${id}&method=${body.payMethod}` : `https://t.me/${c.env.BOT_USERNAME}?start=pay_${id}`,
-  }, 201);
-});
+  return c.json({ id, total, ...payLinks(c.env, id, body.payMethod) }, 201);
+}
 
 app.post("/orders/:id/cancel", requireUser(), async (c) => {
   const o = await c.env.DB.prepare(`SELECT user_tg_id FROM orders WHERE id = ?`).bind(c.req.param("id")).first<{ user_tg_id: number }>();
@@ -192,12 +218,13 @@ app.post("/orders/:id/cancel", requireUser(), async (c) => {
 app.post("/orders/:id/demo-pay", requireUser(), async (c) => {
   if (c.env.DEMO_PAYMENTS !== "1") return bad(c, "demo_payments_off", 403);
   const id = c.req.param("id")!;
-  const o = await c.env.DB.prepare(`SELECT user_tg_id, status, pickup_code FROM orders WHERE id = ?`).bind(id).first<{ user_tg_id: number; status: string; pickup_code: string }>();
+  const o = await c.env.DB.prepare(`SELECT user_tg_id, status, point_id FROM orders WHERE id = ?`).bind(id).first<{ user_tg_id: number; status: string; point_id: string }>();
   if (!o || o.user_tg_id !== c.get("user").tg_id) return bad(c, "not_found", 404);
   if (o.status !== "awaiting_payment") return bad(c, "not_awaiting_payment", 409);
   await c.env.DB.prepare(`UPDATE orders SET demo_paid = 1 WHERE id = ?`).bind(id).run();
   await onPaid(c.env, id, `demo_${id}`);
-  return c.json({ ok: true, qr: await qrPayload(c.env, id, o.pickup_code) });
+  const cred = await credentialFor(c.env, id, o.point_id);
+  return c.json({ ok: true, qr: cred.qr, pin: cred.pin, expiresAt: cred.expiresAt });
 });
 
 app.get("/orders", requireUser(), async (c) => {
@@ -210,10 +237,13 @@ app.get("/orders", requireUser(), async (c) => {
   // The pickup code / QR is only revealed once it can actually open the refrigerator.
   return c.json(await Promise.all(orders.map(async (o) => {
     const show = openable.includes(o.status as string);
+    const cred = show ? await credentialFor(c.env, o.id as string, o.point_id as string) : null;
     return {
       ...o,
-      pickup_code: show ? o.pickup_code : null,
-      qr: show ? await qrPayload(c.env, o.id as string, o.pickup_code as string) : null,
+      pickup_code: cred?.pin ?? null, // 6-digit PIN for the keypad (kept under the old field name for the apps)
+      qr: cred?.qr ?? null,
+      pickup_state: cred?.state ?? null, // active | used | expired
+      pickup_expires_at: cred?.expiresAt ?? null,
       items: items.filter((i) => i.order_id === o.id).map((i) => ({ ...i, name: json(i.name as string, null) })),
     };
   })));
@@ -320,38 +350,61 @@ app.get("/admin/low-stock", requireUser("admin"), async (c) => c.json(await lowS
 
 // ── Refrigerator QR reader: open the door for a valid, paid, not-yet-collected order ──
 app.post("/locker/scan", async (c) => {
-  // Real readers send LOCKER_KEY; admins can use the simulator page with their session.
-  const key = c.req.header("x-locker-key");
-  const fromDevice = !!c.env.LOCKER_KEY && !!key && safeEqual(key, c.env.LOCKER_KEY);
-  if (!fromDevice) {
+  const { pointId, code } = await c.req.json<{ pointId: string; code: string }>();
+  // Door readers authenticate with their own id + key and may only open their own fridge; admins may use the simulator.
+  const devicePoint = await deviceFridge(c.env, c.req.header("x-device-id"), c.req.header("x-locker-key"));
+  if (devicePoint) {
+    if (devicePoint !== pointId) return bad(c, "wrong_device", 403);
+  } else {
     const u = await loadUser(c);
     if (!u || u.role !== "admin") return bad(c, "unauthorized", 401);
   }
-  const { pointId, code } = await c.req.json<{ pointId: string; code: string }>();
-  let q = await parseQr(c.env, code ?? "");
-  // Keypad fallback: the 6-digit backup code, valid only at this fridge for a paid, uncollected order.
-  if (!q && /^\d{6}$/.test((code ?? "").replace(/\s/g, ""))) {
-    const st = openableStatuses(c.env);
-    const hit = await c.env.DB.prepare(
-      `SELECT id, pickup_code FROM orders WHERE point_id = ? AND pickup_code = ? AND status IN (${st.map(() => "?").join(",")}) ORDER BY created_at DESC LIMIT 1`,
-    ).bind(pointId, code.replace(/\s/g, ""), ...st).first<{ id: string; pickup_code: string }>();
-    if (hit) q = { orderId: hit.id, code: hit.pickup_code };
-  }
-  if (!q) return c.json({ open: false, reason: "invalid_qr" });
-  const o = await c.env.DB.prepare(`SELECT id, point_id, status, user_tg_id, cell FROM orders WHERE id = ? AND pickup_code = ?`).bind(q.orderId, q.code)
-    .first<{ id: string; point_id: string; status: string; user_tg_id: number; cell: string | null }>();
-  if (!o) return c.json({ open: false, reason: "unknown_order" });
-  if (o.point_id !== pointId) return c.json({ open: false, reason: "wrong_refrigerator", pointId: o.point_id });
+  // Too many wrong codes at this fridge → lock the reader for a few minutes (stops PIN guessing).
+  const failKey = `scan-fail:${pointId}`;
+  if (await blocked(c.env, failKey, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW)) return c.json({ open: false, reason: "too_many_attempts" });
+  const fail = async (reason: string, extra: Record<string, unknown> = {}) => {
+    await hit(c.env, failKey, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW);
+    return c.json({ open: false, reason, ...extra });
+  };
+  const chk = await checkCredential(c.env, pointId, code);
+  if ("reason" in chk) return fail(chk.reason, chk.pointId ? { pointId: chk.pointId } : {});
+  const o = await c.env.DB.prepare(`SELECT id, status, user_tg_id, cell FROM orders WHERE id = ?`).bind(chk.orderId)
+    .first<{ id: string; status: string; user_tg_id: number; cell: string | null }>();
+  if (!o) return fail("unknown_order");
   if (o.status === "picked_up") return c.json({ open: false, reason: "already_collected" });
   if (o.status === "refunded") return c.json({ open: false, reason: "refunded" });
   if (!openableStatuses(c.env).includes(o.status)) return c.json({ open: false, reason: o.status === "awaiting_payment" ? "not_paid" : "not_ready" });
-  const r = await c.env.DB.prepare(`UPDATE orders SET status = 'picked_up', picked_up_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status != 'picked_up'`).bind(o.id).run();
-  if (!r.meta.changes) return c.json({ open: false, reason: "already_collected" });
+  if (!(await useCredential(c.env, o.id))) return c.json({ open: false, reason: "already_collected" }); // single use, even under races
+  await c.env.DB.prepare(`UPDATE orders SET status = 'picked_up', picked_up_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status != 'picked_up'`).bind(o.id).run();
   await c.env.DB.prepare(`UPDATE order_items SET supplier_status = 'handed_over' WHERE order_id = ? AND supplier_status != 'rejected'`).bind(o.id).run();
   const { results: items } = await c.env.DB.prepare(`SELECT product_id, variant, qty - refunded_qty AS qty, name, unit_weight_g FROM order_items WHERE order_id = ? AND qty > refunded_qty`).bind(o.id).all<Record<string, unknown>>();
   await sendMessage(c.env, o.user_tg_id, `🔓 Eshik ochildi — buyurtma #${o.id}. Yoqimli ishtaha! 🍰\nДверь открыта — заказ #${o.id}. Приятного аппетита!`);
   return c.json({ open: true, orderId: o.id, cell: o.cell, items: items.map((i) => ({ ...i, name: json(i.name as string, null) })) });
 });
+
+// ── Admin: door readers (one key per device) and pickup re-issue ──
+app.get("/admin/lockers/devices", requireUser("admin"), async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT id, point_id, name, active, created_at, last_seen_at FROM locker_devices ORDER BY created_at DESC`).all();
+  return c.json(results);
+});
+app.post("/admin/lockers/devices", requireUser("admin"), async (c) => {
+  const b = await c.req.json<{ pointId: string; name: string }>();
+  if (!(b.name ?? "").trim()) return bad(c, "name_required");
+  if (!(await c.env.DB.prepare(`SELECT 1 FROM points WHERE id = ?`).bind(b.pointId ?? "").first())) return bad(c, "bad_point");
+  return c.json(await createDevice(c.env, b.pointId, b.name), 201); // the key is returned once
+});
+app.delete("/admin/lockers/devices/:id", requireUser("admin"), async (c) => {
+  const r = await c.env.DB.prepare(`UPDATE locker_devices SET active = 0 WHERE id = ?`).bind(c.req.param("id")).run();
+  return r.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+app.post("/admin/orders/:id/pickup/reissue", requireUser("admin"), async (c) => {
+  const o = await c.env.DB.prepare(`SELECT id, point_id, status FROM orders WHERE id = ?`).bind(c.req.param("id")).first<{ id: string; point_id: string; status: string }>();
+  if (!o) return bad(c, "not_found", 404);
+  if (!openableStatuses(c.env).includes(o.status)) return bad(c, "not_collectable", 409);
+  const n = await issueCredential(c.env, o.id, o.point_id);
+  return c.json({ ok: true, expiresAt: n.expiresAt }); // the customer sees the new codes in My orders; old ones stop working
+});
+
 
 // ── Partners (providers) ──
 app.post("/provider/apply", requireUser(), async (c) => {
@@ -819,5 +872,6 @@ export default {
   async scheduled(event: ScheduledController, env: Env) {
     if (event.cron === "0 1 * * *") await ensureRent(env);
     await checkFreshness(env);
+    await pruneRateLimits(env);
   },
 };

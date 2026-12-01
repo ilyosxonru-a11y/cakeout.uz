@@ -4,6 +4,7 @@ import { json } from "./env";
 import { esc, fmtSum, sendMessage } from "./telegram";
 import { splitPart, type Fees } from "./money";
 import { checkLowStock } from "./lowstock";
+import { credentialFor } from "./security";
 
 type L10n = { uz: string; ru: string; en: string };
 export type SupplierStatus = "accepted" | "ready" | "handed_over" | "rejected";
@@ -26,7 +27,7 @@ const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (
 async function orderContext(env: Env, orderId: string) {
   return env.DB.prepare(
     `SELECT o.*, u.lang, p.name AS point_name FROM orders o JOIN users u ON u.tg_id = o.user_tg_id JOIN points p ON p.id = o.point_id WHERE o.id = ?`,
-  ).bind(orderId).first<{ id: string; user_tg_id: number; status: string; total: number; pickup_code: string; cell: string | null; lang: string; point_name: string }>();
+  ).bind(orderId).first<{ id: string; user_tg_id: number; point_id: string; status: string; total: number; cell: string | null; lang: string; point_name: string }>();
 }
 
 /** After a successful payment: mark paid, tell the customer, send each supplier its part with action buttons. */
@@ -77,7 +78,7 @@ export async function onPaid(env: Env, orderId: string, chargeId: string) {
   const lang = pick(o.lang);
   if (env.DEMO_PAYMENTS === "1") {
     // Demo flow: the QR opens the fridge right away (the cakes are already inside).
-    await sendMessage(env, o.user_tg_id, fill(T.paidQr[lang], { id: o.id, code: o.pickup_code, point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[lang]) }),
+    await sendMessage(env, o.user_tg_id, fill(T.paidQr[lang], { id: o.id, code: (await credentialFor(env, o.id, o.point_id)).pin ?? "—", point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[lang]) }),
       [[{ text: T.qrBtn[lang], web_app: { url: `${env.SITE_ORIGIN}/orders/` } }]]);
   } else {
     await sendMessage(env, o.user_tg_id, fill(T.paid[lang], { id: o.id }));
@@ -135,7 +136,7 @@ export async function setSupplierStatus(env: Env, orderId: string, supplierId: s
       await sendMessage(env, o.user_tg_id, fill(T.ready[lang], {
         id: o.id,
         point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[lang]),
-        code: o.pickup_code,
+        code: (await credentialFor(env, o.id, o.point_id)).pin ?? "—",
         cell: o.cell ? `\n🗄 ${o.cell}` : "",
       }));
     }

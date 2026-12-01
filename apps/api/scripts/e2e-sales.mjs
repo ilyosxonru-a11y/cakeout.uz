@@ -58,14 +58,13 @@ ok((await call("POST", `/orders/${ord.data.id}/demo-pay`, null, other)).status =
 
 // 4. Demo pay → paid + QR
 const paid = await call("POST", `/orders/${ord.data.id}/demo-pay`, null, cust);
-ok(paid.status === 200 && /^CO1\.[A-Z0-9]{8}\.\d{6}\.[0-9a-f]{12}$/.test(paid.data.qr), "demo pay approves the order and returns a signed QR", JSON.stringify(paid.data));
+ok(paid.status === 200 && /^CO2\.[A-Z0-9]{8}\.[0-9a-f]{32}$/.test(paid.data.qr) && /^\d{6}$/.test(paid.data.pin), "demo pay approves the order and returns a QR token + 6-digit PIN", JSON.stringify(paid.data));
 ok((await call("POST", `/orders/${ord.data.id}/demo-pay`, null, cust)).status === 409, "can't pay twice");
 mine = (await call("GET", "/orders", null, cust)).data.find((o) => o.id === ord.data.id);
 ok(mine.status === "paid" && mine.demo_paid === 1 && mine.qr === paid.data.qr, "My orders shows paid + same QR");
 
 // 5. Fridge door
 const qr = paid.data.qr;
-const KEY = process.env.LOCKER_KEY;
 const scan = (body, tok, hdr) => call("POST", "/locker/scan", body, tok, hdr);
 ok((await scan({ pointId: P, code: qr })).status === 401, "scanner without key/admin is refused");
 ok((await scan({ pointId: P, code: qr }, cust)).status === 401, "a customer session can't open doors");
@@ -79,7 +78,7 @@ if (admin) {
   mine = (await call("GET", "/orders", null, cust)).data.find((o) => o.id === ord.data.id);
   ok(mine.status === "picked_up" && !!mine.picked_up_at, "order marked collected");
 } else console.log("· skipped admin scan checks (set ADMIN_ID to an ADMIN_TG_IDS value)");
-if (KEY) ok((await scan({ pointId: P, code: qr }, null, { "x-locker-key": KEY })).status === 200, "device key is accepted");
+
 
 // 6. Cancel returns stock
 const o2 = (await call("POST", "/orders", { pointId: P, payMethod: "payme", items: [{ productId: "napoleon", variant: "portion", qty: 3 }] }, cust)).data;
@@ -90,8 +89,7 @@ ok((await call("POST", `/orders/${o2.id}/demo-pay`, null, cust)).status === 409,
 // 6b. Keypad: the 6-digit backup code opens only its own fridge
 if (admin) {
   const o3 = (await call("POST", "/orders", { pointId: P, payMethod: "uzum", items: [{ productId: "napoleon", variant: "portion", qty: 1 }] }, cust)).data;
-  const q3 = (await call("POST", `/orders/${o3.id}/demo-pay`, null, cust)).data.qr;
-  const code3 = q3.split(".")[2];
+  const code3 = (await call("POST", `/orders/${o3.id}/demo-pay`, null, cust)).data.pin;
   ok((await scan({ pointId: "tsh-yunusobod", code: code3 }, admin)).data.open === false, "backup code doesn't open another fridge");
   ok((await scan({ pointId: P, code: code3 }, admin)).data.open === true, "backup code opens its own fridge");
 }

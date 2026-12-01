@@ -17,11 +17,11 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, opts: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
   const token = getToken();
   const res = await fetch(API_URL + path, {
     method: opts.method ?? (opts.body ? "POST" : "GET"),
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}), ...(opts.headers ?? {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -46,6 +46,7 @@ export type ApiProduct = {
 export type ApiOrder = {
   id: string; status: string; total: number; pay_method: string; point_id: string; pickup_code: string | null; cell: string | null; created_at: string;
   qr: string | null; demo_paid?: number; picked_up_at?: string | null; refunded_amount?: number;
+  pickup_state?: "active" | "used" | "expired" | null; pickup_expires_at?: string | null;
   items: { product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n }[];
 };
 export type ApiProviderLine = { id: string; status: string; created_at: string; point_id: string; product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n; supplier_status: string };
