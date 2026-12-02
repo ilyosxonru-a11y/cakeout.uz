@@ -3,12 +3,13 @@
 Follows the master development instruction (phases 1–11). Updated at the end of every phase.
 
 ## Current phase
-**Phase 4 done.** **Next: Phase 5 — authentication and supplier management screens** (customer profile; partner app: staff, documents; admin: roles).
+**Phase 5 done.** **Next: Phase 6 — cart, orders and payments** (payment-provider adapter layer with the simulated provider, reservation expiry visible to customers, payment failure handling, commission/payable reports). Real Click/Payme/Uzum stay blocked on merchant accounts.
 
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
+| 5 — Accounts & supplier management | `PUT /me` (phone, bot language); profile page `/profile/` (roles, shortcuts, sign out) + menu link; partner app staff mode (Orders/Fridge/Help only, no money, no warning-level edits), join by `/partner/?staff=<code>` or bot link; owner Account tab: Team (invite link, staff list, remove) + Documents (upload, status, open); admin: People & access (admins, locker operators, couriers) + supplier document review; staff overview hides money | see git log (`Phase 5: accounts and supplier management`) |
 | 4 — Frontend on real data | Live mode never shows the bundled sample catalog: loading skeleton, honest error + "Try again" (home, catalog, product, cart, points, supplier); catalog/stock responses validated before use; new supplier profile page `/supplier/?id=` linked from product pages and cards | see git log (`Phase 4: frontend on real data`) |
 | 3b — Data model | Migration 0013: `order_suborders`, `payments` + `payment_events` (dedup, duplicate callbacks logged), `audit_log` (automatic for /admin, /provider, /owner writes, masked; door opens), currency columns, `user_roles` (supplier staff, locker operator, courier) + super admin rules, staff invites (web + bot link), private `supplier_documents`; API for all of it; CORS fix for `Idempotency-Key`; docs `DATABASE.md`, ADR-006 | see git log (`Phase 3b: data model`) |
 | 3a — Security hardening | Migration 0012; rate limits (failed logins/IP, orders/user, wrong codes/fridge); pickup QR (128-bit) + PIN stored only as keyed hashes, single-use, 72 h expiry, re-issue; per-device door-reader keys bound to one fridge (global `LOCKER_KEY` removed); `Idempotency-Key` on order creation; website shows expiry + sends the key; bot messages use the PIN | see git log (`Phase 3a: security hardening`) |
@@ -35,10 +36,18 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Phase 4: added `apps/web/components/CatalogGate.tsx`, `apps/web/app/supplier/page.tsx`; changed `apps/web/lib/{store.tsx,api.ts,data.ts,i18n.ts}`,
   `apps/web/app/{page.tsx,catalog/page.tsx,cart/page.tsx,points/page.tsx,product/[id]/ProductView.tsx,globals.css}`, `apps/web/components/ProductCard.tsx`.
 
+- Phase 5: added `apps/web/app/profile/page.tsx`, `apps/web/components/{PartnerTeam,AdminAccess}.tsx`, `apps/api/scripts/e2e-accounts.mjs`;
+  changed `apps/api/src/index.ts`, `apps/api/scripts/run-e2e.mjs`, `apps/web/{app/partner/page.tsx,app/admin/page.tsx,components/PartnerDashboard.tsx,components/Telegram.tsx,lib/store.tsx,lib/telegram.ts,lib/i18n.ts,app/globals.css}`.
+
 ## Environments created in Phase 2 (Cloudflare, free tier)
 - D1 `cakeout-staging` (EEUR), Worker `cakeout-api-staging` (own random secrets, `TG_DRY_RUN=1`, `DEMO_PAYMENTS=1`),
   Worker `cakeout-staging` (static website). Production untouched (API not redeployed in Phase 2).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
+
+## Tests (end of Phase 5)
+- `npm run check`: 0 lint errors / 46 warnings, 31 unit tests; `npm run test:e2e`: 12 suites / 318 checks (new `e2e-accounts`: 11); demo build OK.
+- Browser (local): staff sees only Orders/Fridge/Help with "Kamila Desserts xodimi"; owner Account → Team creates an invite link and lists staff; admin People & access shows the super admin and the add form.
+- Staging deployed. Production NOT changed.
 
 ## Tests (end of Phase 4)
 - `npm run check`: 0 lint errors / 46 warnings, 31 unit tests; `npm run test:e2e`: 11 suites / 307 checks; demo build OK.
@@ -84,7 +93,8 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Phase 5 on branch `claude/phase-5-accounts` (from `claude/phase-4-frontend`): customer profile page (name, language,
-phone, order history link); Partner app "Team" tab (invite link, staff list, remove) and "Documents" tab (upload,
-status); staff see only Orders/Fridge tabs; admin "Roles" section (admins, locker operators, couriers) and documents
-review. Ask the owner before merging phase branches to `main` / deploying production.
+Phase 6 on branch `claude/phase-6-payments` (from `claude/phase-5-accounts`): `payments/` adapter interface
+(create invoice, verify callback signature, parse event) with a `simulated` adapter replacing the inline demo pay;
+Telegram Payments adapter wraps the existing flow; Click/Payme/Uzum adapters stubbed with "needs merchant docs" (no
+invented APIs); show the 30-minute hold countdown on the pay page; failed/expired payment states; commission and
+supplier-payable report endpoint + admin view. Ask the owner before merging phase branches to `main` / deploying production.

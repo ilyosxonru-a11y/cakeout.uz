@@ -141,6 +141,18 @@ app.post("/auth/dev", async (c) => {
   return upsertAndIssue(c, { id, first_name: first_name ?? "Dev" });
 });
 
+// Profile: phone (optional, Uzbek mobile format) and the language bot messages use.
+app.put("/me", requireUser(), async (c) => {
+  const b = await c.req.json<{ phone?: string | null; lang?: string }>();
+  const phone = b.phone === undefined ? undefined : !b.phone ? null : b.phone.replace(/[^\d+]/g, "");
+  if (phone && !/^\+998\d{9}$/.test(phone)) return bad(c, "bad_phone");
+  if (b.lang !== undefined && !["uz", "ru"].includes(b.lang)) return bad(c, "bad_lang");
+  const u = c.get("user");
+  await c.env.DB.prepare(`UPDATE users SET phone = CASE WHEN ? THEN ? ELSE phone END, lang = COALESCE(?, lang) WHERE tg_id = ?`)
+    .bind(phone !== undefined ? 1 : 0, phone ?? null, b.lang ?? null, u.tg_id).run();
+  return c.json({ user: await c.env.DB.prepare(`SELECT * FROM users WHERE tg_id = ?`).bind(u.tg_id).first() });
+});
+
 app.get("/me", requireUser(), async (c) => {
   const u = c.get("user");
   const s = await c.env.DB.prepare(`SELECT * FROM suppliers WHERE owner_tg_id = ?`).bind(u.tg_id).first<Record<string, unknown>>();
@@ -150,7 +162,8 @@ app.get("/me", requireUser(), async (c) => {
   const extra = { roles, superAdmin: isSuperAdmin(c.env, u.tg_id) };
   if (!s) {
     const staff = await supplierAccess(c.env, u.tg_id);
-    const staffOf = staff ? await c.env.DB.prepare(`SELECT id, name FROM suppliers WHERE id = ?`).bind(staff.sid).first() : null;
+    const staffRow = staff ? await c.env.DB.prepare(`SELECT id, name, regions, status FROM suppliers WHERE id = ?`).bind(staff.sid).first<{ id: string; name: string; regions: string; status: string }>() : null;
+    const staffOf = staffRow ? { ...staffRow, regions: json<string[]>(staffRow.regions, []) } : null;
     return c.json({ user: u, supplier: null, owner, staffOf, ...extra });
   }
   const { payout_details, ...rest } = s; // never send full account numbers back
@@ -617,7 +630,8 @@ app.get("/provider/overview", requireSupplier(), async (c) => {
     orders: { new: by.new ?? 0, accepted: by.accepted ?? 0, ready: by.ready ?? 0 },
     products: { active: products?.active ?? 0, total: products?.total ?? 0, lowStock: products?.low ?? 0 },
     bookings: { upcoming: bookings?.n ?? 0, cells: bookings?.cells ?? 0, nextDay: bookings?.next_day ?? null },
-    money: { pending: money?.pending ?? 0, paidOut: money?.paid_out ?? 0 },
+    // Staff see orders and stock, not money.
+    money: (await supplierAccess(c.env, c.get("user").tg_id))?.owner ? { pending: money?.pending ?? 0, paidOut: money?.paid_out ?? 0 } : null,
   });
 });
 

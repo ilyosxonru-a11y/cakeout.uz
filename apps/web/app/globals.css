@@ -833,3 +833,27 @@ a.add.off { opacity: .4; pointer-events: none; }
 .supplier-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--ink-2); font-size: .92rem; margin-top: 6px; }
 .supplier-facts span { display: inline-flex; align-items: center; gap: 5px; }
 .card-supplier a:hover { color: var(--rasp); }
+
+/* ── Profile ── */
+.profile { max-width: 640px; }
+.pf-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); padding: 18px; display: grid; gap: 16px; }
+.pf-who { display: flex; gap: 14px; align-items: center; }
+.pf-who img { border-radius: 50%; }
+.pf-who b { display: block; font-size: 1.1rem; }
+.pf-roles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pf-form { display: grid; gap: 8px; }
+.pf-form label { display: grid; gap: 4px; }
+.pf-links { display: grid; gap: 8px; margin: 18px 0; }
+
+/* ── Partner team / documents ── */
+.pd-section { display: grid; gap: 10px; margin-top: 26px; }
+.pd-section h2 { margin: 0; }
+.tm-link { display: grid; gap: 6px; padding: 10px 12px; background: var(--sand); border-radius: var(--radius-sm); }
+.tm-link code { word-break: break-all; font-size: .85rem; }
+.tm-link .btn { justify-self: start; }
+.dc-upload { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.dc-upload label.btn { cursor: pointer; }
+.pa-staff-bar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--pist-soft); color: var(--pist); border-radius: var(--radius-sm); font-weight: 600; margin-bottom: 14px; }
+
+.rl-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 8px 0 12px; }
+.rl-form label { display: grid; gap: 4px; font-size: .88rem; }

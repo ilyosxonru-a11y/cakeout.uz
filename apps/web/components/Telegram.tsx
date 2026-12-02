@@ -82,8 +82,9 @@ export function SignIn({ big = false, label }: { big?: boolean; label?: string }
         {menu && (
           <div className="user-pop">
             <div className="muted" style={{ fontSize: ".82rem" }}>{user.username ? `@${user.username}` : user.first_name}</div>
+            <Link href="/profile/" onClick={() => setMenu(false)}>{t("pf_title")}</Link>
             <Link href="/orders/" onClick={() => setMenu(false)}>{t("my_orders")}</Link>
-            {(user.role === "provider" || user.role === "admin") && <Link href="/partner/" onClick={() => setMenu(false)}>{t("pa_title")}</Link>}
+            {(user.role === "provider" || user.role === "admin" || user.staff) && <Link href="/partner/" onClick={() => setMenu(false)}>{t("pa_title")}</Link>}
             {user.owner && <Link href="/owner/" onClick={() => setMenu(false)}>{t("ow_title")}</Link>}
             {user.role === "admin" && <Link href="/admin/" onClick={() => setMenu(false)}>{t("adm_title")}</Link>}
             <button onClick={() => { signOut(); setMenu(false); }}>{t("tg_signout")}</button>

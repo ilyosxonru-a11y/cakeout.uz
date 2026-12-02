@@ -119,8 +119,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Refresh the signed-in user's role (e.g. just approved as a partner); drop a dead session.
   useEffect(() => {
     if (!apiEnabled || !localStorage.getItem("co.token")) return;
-    api<{ user: ApiUser; owner: { points: number } | null }>("/me")
-      .then((r) => setUser({ ...fromApiUser(r.user), owner: !!r.owner }))
+    api<{ user: ApiUser; owner: { points: number } | null; staffOf?: { id: string } | null }>("/me")
+      .then((r) => setUser({ ...fromApiUser(r.user), owner: !!r.owner, staff: !!r.staffOf }))
       .catch((e) => { if (e?.status === 401) { setToken(null); setUser(null); } });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -14,6 +14,7 @@ import { MonthlyTable } from "@/components/MonthlyTable";
 import { AdminRefunds } from "@/components/AdminRefunds";
 import { AdminLowStock } from "@/components/AdminLowStock";
 import { AdminPilot } from "@/components/AdminPilot";
+import { AdminDocuments, AdminRoles } from "@/components/AdminAccess";
 import type { Key } from "@/lib/i18n";
 
 type Pending = { id: string; name: string; phone: string | null; about: string | null; regions: string; username: string | null };
@@ -55,6 +56,8 @@ export default function AdminPage() {
           <AdminRefunds />
           <AdminLowStock />
           <Applications />
+          <AdminDocuments />
+          <AdminRoles />
           <Fees />
           <Report />
           <Balances />

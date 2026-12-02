@@ -425,7 +425,7 @@ const sqlToDate = (s: string) => new Date(s.replace(" ", "T") + "Z");
  * Load the fridge: after putting cakes into a refrigerator, the partner enters how many whole items,
  * ready-cut portions or kilograms are inside. Customers see exactly this as "left".
  */
-export function FridgeStock({ supplier }: { supplier: ApiSupplier }) {
+export function FridgeStock({ supplier, staff = false }: { supplier: ApiSupplier; staff?: boolean }) {
   const { t, l, lang, showToast, refreshStock } = useStore();
   const myPoints = points.filter((p) => supplier.regions.includes(p.region));
   const [pointId, setPointId] = useState(myPoints[0]?.id ?? "");
@@ -477,7 +477,7 @@ export function FridgeStock({ supplier }: { supplier: ApiSupplier }) {
       <div className="chips">
         {myPoints.map((p) => <button key={p.id} className={`chip ${pointId === p.id ? "on" : ""}`} onClick={() => setPointId(p.id)}>{l(p.name)}</button>)}
       </div>
-      <LowStockLimits />
+      {!staff && <LowStockLimits />}
       {!lines.length && <p className="muted">{t("fs_none")}</p>}
       <div className="fs-list">
         {lines.map(({ p, v }) => {

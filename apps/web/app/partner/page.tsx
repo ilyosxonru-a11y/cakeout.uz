@@ -11,6 +11,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { SignIn, TelegramLogo, TgLink } from "@/components/Telegram";
 import { PayoutForm } from "@/components/PayoutForm";
 import { ApplyForm, FridgeStock, IncomingOrders, MenuEditor, PayoutTab, savePayout } from "@/components/PartnerDashboard";
+import { DocumentsSection, TeamSection } from "@/components/PartnerTeam";
 import type { Key } from "@/lib/i18n";
 
 type Tab = "home" | "orders" | "menu" | "book" | "account" | "help";
@@ -31,6 +32,9 @@ export default function PartnerApp() {
   const { t, user, lang, setLang } = useStore();
   const [tab, setTabState] = useState<Tab>("home");
   const [supplier, setSupplier] = useState<ApiSupplier | null | undefined>(undefined);
+  // Staff of a supplier: same app, orders and fridge only (no money, products or settings).
+  const [staffOf, setStaffOf] = useState<{ id: string; name: string; regions: string[]; status: string } | null>(null);
+  const [joinErr, setJoinErr] = useState<string | null>(null);
 
   // The partner app has its own chrome: hide the customer site's header, footer and tab bar.
   useEffect(() => {
@@ -46,9 +50,19 @@ export default function PartnerApp() {
   };
 
   const refresh = useCallback(() => {
-    api<{ supplier: ApiSupplier | null }>("/me").then((r) => setSupplier(r.supplier)).catch(() => setSupplier(null));
+    api<{ supplier: ApiSupplier | null; staffOf: { id: string; name: string; regions: string[]; status: string } | null }>("/me")
+      .then((r) => { setSupplier(r.supplier); setStaffOf(r.staffOf ?? null); if (!r.supplier && r.staffOf) setTabState((x) => (x === "orders" || x === "book" || x === "help" ? x : "orders")); })
+      .catch(() => setSupplier(null));
   }, []);
-  useEffect(() => { if (apiEnabled && user) refresh(); }, [user, refresh]);
+  // Invite link opened in a browser: cakeout.uz/partner/?staff=<code> → join that supplier's team after signing in.
+  useEffect(() => {
+    if (!apiEnabled || !user) return;
+    const code = new URLSearchParams(window.location.search).get("staff");
+    const go = code
+      ? api("/staff/claim", { body: { code } }).then(() => history.replaceState(null, "", "/partner/#orders")).catch((e) => setJoinErr(e instanceof ApiError ? e.code : "x"))
+      : Promise.resolve();
+    go.finally(refresh);
+  }, [user, refresh]);
 
   const ready = supplier && supplier.status === "approved" && supplier.payout_ready;
 
@@ -81,6 +95,11 @@ export default function PartnerApp() {
           <Login />
         ) : supplier === undefined ? (
           <p className="muted">{t("loading")}</p>
+        ) : !supplier && staffOf ? (
+          <>
+            <div className="pa-staff-bar"><Icon name="chef" size={16} /> {t("tm_staff_of", { s: staffOf.name })}</div>
+            {tab === "book" ? <FridgeStock supplier={{ ...staffOf, payout: null, payout_ready: true } as unknown as ApiSupplier} staff /> : <IncomingOrders />}
+          </>
         ) : !supplier ? (
           <ApplyForm onDone={refresh} />
         ) : supplier.status !== "approved" ? (
@@ -99,13 +118,14 @@ export default function PartnerApp() {
         ) : tab === "book" ? (
           <><FridgeStock supplier={supplier} /><Bookings /></>
         ) : (
-          <PayoutTab supplier={supplier} onChange={refresh} />
+          <><PayoutTab supplier={supplier} onChange={refresh} /><TeamSection /><DocumentsSection /></>
         )}
+        {joinErr && <div className="notice">{t(`err_${joinErr}` as Key)}</div>}
       </main>
 
       {user && apiEnabled && (
         <nav className="pa-tabs" aria-label={t("pa_title")}>
-          {TABS.filter((x) => ready || x.id === "help" || x.id === "home").map((x) => (
+          {TABS.filter((x) => (!supplier && staffOf ? ["orders", "book", "help"].includes(x.id) : ready || x.id === "help" || x.id === "home")).map((x) => (
             <button key={x.id} className={tab === x.id ? "on" : ""} onClick={() => setTab(x.id)}>
               <Icon name={x.icon} size={21} />
               <span>{t(x.label)}</span>
