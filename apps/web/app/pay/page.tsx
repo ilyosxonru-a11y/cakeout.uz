@@ -23,6 +23,10 @@ export default function PayPage() {
   const [order, setOrder] = useState<ApiOrder | null | undefined>(undefined); // undefined = loading, null = not found
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [declined, setDeclined] = useState(false);
+  // Countdown of the 30-minute hold on the fridge stock.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -45,7 +49,7 @@ export default function PayPage() {
   if (!apiEnabled) return <div className="container empty"><div className="notice">{t("api_off")}</div></div>;
   if (!user) return <div className="container empty"><p className="muted">{t("signin_to_order")}</p><SignIn big /></div>;
   if (order === undefined) return <div className="container empty"><p className="muted">{t("loading")}</p></div>;
-  if (order === null || order.status === "cancelled") {
+  if (order === null || order.status === "cancelled") { // cancelled also covers a hold that ran out
     return (
       <div className="container empty">
         <div className="empty-ico"><Icon name="ticket" size={34} /></div>
@@ -88,16 +92,27 @@ export default function PayPage() {
             ))}
           </ul>
           <div className="pay-amount"><span>{t("pay_amount")}</span><b>{formatPrice(order.total, lang)}</b></div>
+          {order.hold_expires_at && (() => {
+            const left = Math.max(0, new Date(`${order.hold_expires_at.replace(" ", "T")}Z`).getTime() - now);
+            const mm = Math.floor(left / 60000), ss = Math.floor((left % 60000) / 1000);
+            return left > 0
+              ? <p className={`pay-timer ${left < 5 * 60000 ? "soon" : ""}`}><Icon name="clock" size={14} /> {t("pay_time_left", { t: `${mm}:${String(ss).padStart(2, "0")}` })}</p>
+              : <div className="notice">{t("pay_hold_over")}</div>;
+          })()}
+          {declined && <div className="notice">{t("pay_declined")}</div>}
           <button
             className="btn block pay-go"
             disabled={busy}
             onClick={async () => {
               setBusy(true); setErr(null);
               try {
+                setDeclined(false);
                 await api(`/orders/${order.id}/demo-pay`, { method: "POST" });
                 await load(order.id);
               } catch (e) {
-                setErr(t("order_error", { e: e instanceof ApiError ? e.code : String(e) }));
+                const code = e instanceof ApiError ? e.code : String(e);
+                if (code === "hold_expired") { refreshStock(); await load(order.id); }
+                setErr(code === "hold_expired" ? t("pay_hold_over") : t("order_error", { e: code }));
               } finally { setBusy(false); }
             }}
           >
@@ -106,6 +121,10 @@ export default function PayPage() {
           {err && <div className="notice">{err}</div>}
           <p className="pay-note"><Icon name="clock" size={14} /> {t("pay_hold")}</p>
           <p className="demo">{t("pay_demo")}</p>
+          <button className="link-btn" disabled={busy} onClick={async () => {
+            await api(`/orders/${order.id}/demo-fail`, { method: "POST" }).catch(() => null);
+            setDeclined(true);
+          }}>{t("pay_sim_fail")}</button>
           <button
             className="link-btn"
             onClick={async () => {

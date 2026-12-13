@@ -1,6 +1,7 @@
 // Telegram webhook: /start (+ deep links), Telegram Payments (Click / Payme / Uzum), supplier buttons.
 import type { Env } from "./env";
 import { paymentEvent } from "./payments";
+import { holdExpired } from "./providers";
 import { claimStaff } from "./staff";
 import { isAdminId } from "./env";
 import { onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
@@ -69,8 +70,8 @@ export async function handleUpdate(env: Env, u: Update) {
   // ── Payment pre-check: confirm the order still exists, is unpaid and the amount matches ──
   if (u.pre_checkout_query) {
     const q = u.pre_checkout_query;
-    const o = await env.DB.prepare(`SELECT total, status, user_tg_id FROM orders WHERE id = ?`).bind(q.invoice_payload).first<{ total: number; status: string; user_tg_id: number }>();
-    const ok = !!o && o.status === "awaiting_payment" && o.user_tg_id === q.from.id && q.currency === "UZS" && q.total_amount === o.total * 100;
+    const o = await env.DB.prepare(`SELECT total, status, user_tg_id, created_at FROM orders WHERE id = ?`).bind(q.invoice_payload).first<{ total: number; status: string; user_tg_id: number; created_at: string }>();
+    const ok = !!o && o.status === "awaiting_payment" && !holdExpired(o.created_at) && o.user_tg_id === q.from.id && q.currency === "UZS" && q.total_amount === o.total * 100;
     await tg(env, "answerPreCheckoutQuery", ok ? { pre_checkout_query_id: q.id, ok: true } : { pre_checkout_query_id: q.id, ok: false, error_message: L.checkoutFail[lang(q.from)] });
     await paymentEvent(env, { orderId: o ? q.invoice_payload : null, provider: "telegram", type: ok ? "precheckout_ok" : "precheckout_declined", amount: Math.round(q.total_amount / 100), payload: { currency: q.currency, from: q.from.id, status: o?.status ?? "missing" } });
     return;

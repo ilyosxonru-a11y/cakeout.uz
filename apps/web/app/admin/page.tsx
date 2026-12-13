@@ -14,6 +14,7 @@ import { MonthlyTable } from "@/components/MonthlyTable";
 import { AdminRefunds } from "@/components/AdminRefunds";
 import { AdminLowStock } from "@/components/AdminLowStock";
 import { AdminPilot } from "@/components/AdminPilot";
+import { AdminFinance } from "@/components/AdminFinance";
 import { AdminDocuments, AdminRoles } from "@/components/AdminAccess";
 import type { Key } from "@/lib/i18n";
 
@@ -59,6 +60,7 @@ export default function AdminPage() {
           <AdminDocuments />
           <AdminRoles />
           <Fees />
+          <AdminFinance />
           <Report />
           <Balances />
           <Owners />

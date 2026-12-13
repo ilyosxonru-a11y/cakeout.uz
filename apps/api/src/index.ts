@@ -11,6 +11,9 @@ import { claimOwner, ensureRent, ownerSummary, platformMonthly, supplierMonthly 
 import { decideReview, MAX_PHOTO_BYTES, notifyReview, REVIEWED_FIELDS, saleCols, validateSale, validateSubmission, type Submission } from "./review";
 import { createPoint, createRegion, pilotStatus, setDemoCatalog, updatePoint, validatePoint, type PointInput } from "./pilot";
 import { cleanLimits, levelOf, limitFor, lowStockList } from "./lowstock";
+import { checkoutUrl, holdExpired, holdExpiresAt, methodStatus, providerFor, type Method } from "./providers";
+import { paymentEvent } from "./payments";
+import { financeReport, period } from "./finance";
 import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
 import { cancelOrder, needsStock, openableStatuses, putBackStock, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
@@ -198,12 +201,17 @@ app.post("/orders", requireUser(), async (c) => {
 });
 
 const payLinks = (env: Env, id: string, method: string) => {
-  const demo = env.DEMO_PAYMENTS === "1";
-  return { demo, payUrl: demo ? `${env.SITE_ORIGIN}/pay/?order=${id}&method=${method}` : `https://t.me/${env.BOT_USERNAME}?start=pay_${id}` };
+  const provider = providerFor(env, method as Method) ?? "simulated";
+  return { demo: provider === "simulated", provider, payUrl: checkoutUrl(env, provider, id, method as Method) };
 };
+
+// Which payment methods work right now (checkout only offers these).
+app.get("/payments/methods", (c) => c.json(methodStatus(c.env)));
 
 async function createOrder(c: Context<{ Bindings: Env; Variables: Vars }>, u: UserRow, body: NewOrder) {
   if (!["click", "payme", "uzum"].includes(body.payMethod)) return bad(c, "bad_pay_method");
+  // Never create an order nobody can pay for (and that would hold fridge stock for nothing).
+  if (!providerFor(c.env, body.payMethod as Method)) return bad(c, "payment_method_unavailable", 409);
   const items = (body.items ?? []).map((i) => ({ ...i, variant: (i.variant ?? "whole") as Variant }))
     .filter((i) => Number.isInteger(i.qty) && i.qty > 0 && i.qty <= 100 && VARIANTS.includes(i.variant));
   if (!items.length || items.length > 30) return bad(c, "empty_cart");
@@ -254,7 +262,7 @@ async function createOrder(c: Context<{ Bindings: Env; Variables: Vars }>, u: Us
       `INSERT INTO order_suborders (order_id, supplier_id, subtotal) VALUES (?, ?, ?)`,
     ).bind(id, sid, lines.filter((l) => l.p.supplier_id === sid).reduce((a, l) => a + l.unit.price * l.qty, 0))),
   ]);
-  return c.json({ id, total, ...payLinks(c.env, id, body.payMethod) }, 201);
+  return c.json({ id, total, holdExpiresAt: holdExpiresAt(new Date().toISOString().slice(0, 19).replace("T", " ")), ...payLinks(c.env, id, body.payMethod) }, 201);
 }
 
 app.post("/orders/:id/cancel", requireUser(), async (c) => {
@@ -268,13 +276,26 @@ app.post("/orders/:id/cancel", requireUser(), async (c) => {
 app.post("/orders/:id/demo-pay", requireUser(), async (c) => {
   if (c.env.DEMO_PAYMENTS !== "1") return bad(c, "demo_payments_off", 403);
   const id = c.req.param("id")!;
-  const o = await c.env.DB.prepare(`SELECT user_tg_id, status, point_id FROM orders WHERE id = ?`).bind(id).first<{ user_tg_id: number; status: string; point_id: string }>();
+  const o = await c.env.DB.prepare(`SELECT user_tg_id, status, point_id, created_at FROM orders WHERE id = ?`).bind(id).first<{ user_tg_id: number; status: string; point_id: string; created_at: string }>();
   if (!o || o.user_tg_id !== c.get("user").tg_id) return bad(c, "not_found", 404);
   if (o.status !== "awaiting_payment") return bad(c, "not_awaiting_payment", 409);
+  // Paying after the 30-minute hold would sell stock that may already be back on sale.
+  if (holdExpired(o.created_at)) { await cancelOrder(c.env, id); return bad(c, "hold_expired", 409); }
   await c.env.DB.prepare(`UPDATE orders SET demo_paid = 1 WHERE id = ?`).bind(id).run();
   await onPaid(c.env, id, `demo_${id}`);
   const cred = await credentialFor(c.env, id, o.point_id);
   return c.json({ ok: true, qr: cred.qr, pin: cred.pin, expiresAt: cred.expiresAt });
+});
+
+// Simulated failure (demo only): the provider "declines" — the order stays unpaid and can be retried within the hold.
+app.post("/orders/:id/demo-fail", requireUser(), async (c) => {
+  if (c.env.DEMO_PAYMENTS !== "1") return bad(c, "demo_payments_off", 403);
+  const id = c.req.param("id")!;
+  const o = await c.env.DB.prepare(`SELECT user_tg_id, status, total FROM orders WHERE id = ?`).bind(id).first<{ user_tg_id: number; status: string; total: number }>();
+  if (!o || o.user_tg_id !== c.get("user").tg_id) return bad(c, "not_found", 404);
+  if (o.status !== "awaiting_payment") return bad(c, "not_awaiting_payment", 409);
+  await paymentEvent(c.env, { orderId: id, provider: "demo", type: "failed", amount: o.total, payload: { reason: "simulated_decline" } });
+  return c.json({ ok: true, status: o.status });
 });
 
 app.get("/orders", requireUser(), async (c) => {
@@ -293,6 +314,7 @@ app.get("/orders", requireUser(), async (c) => {
       pickup_code: cred?.pin ?? null, // 6-digit PIN for the keypad (kept under the old field name for the apps)
       qr: cred?.qr ?? null,
       pickup_state: cred?.state ?? null, // active | used | expired
+      hold_expires_at: o.status === "awaiting_payment" ? holdExpiresAt(o.created_at as string) : null,
       pickup_expires_at: cred?.expiresAt ?? null,
       items: items.filter((i) => i.order_id === o.id).map((i) => ({ ...i, name: json(i.name as string, null) })),
     };
@@ -536,6 +558,13 @@ app.post("/admin/documents/:id/:action{approve|reject}", requireUser("admin"), a
   const r = await c.env.DB.prepare(`UPDATE supplier_documents SET status = ?, note = ?, reviewed_at = datetime('now') WHERE id = ?`)
     .bind(approve ? "approved" : "rejected", approve ? null : (note ?? "").slice(0, 300) || null, c.req.param("id")).run();
   return r.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+
+// ── Admin: finance report (commission, fridge-owner shares, supplier payables) ──
+app.get("/admin/finance", requireUser("admin"), async (c) => {
+  const p = period(c.req.query("from"), c.req.query("to"));
+  if (!p) return bad(c, "bad_period");
+  return c.json(await financeReport(c.env, p.from, p.to));
 });
 
 // ── Admin: audit log and payments ──
@@ -1063,5 +1092,6 @@ export default {
     if (event.cron === "0 1 * * *") await ensureRent(env);
     await checkFreshness(env);
     await pruneRateLimits(env);
+    await releaseStale(env); // unpaid orders past their 30-minute hold give stock back even with no traffic
   },
 };

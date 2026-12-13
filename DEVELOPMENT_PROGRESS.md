@@ -3,12 +3,13 @@
 Follows the master development instruction (phases 1–11). Updated at the end of every phase.
 
 ## Current phase
-**Phase 5 done.** **Next: Phase 6 — cart, orders and payments** (payment-provider adapter layer with the simulated provider, reservation expiry visible to customers, payment failure handling, commission/payable reports). Real Click/Payme/Uzum stay blocked on merchant accounts.
+**Phase 6 done.** **Next: Phase 7 — smart locker (simulated)**: lockers → compartments, order-to-compartment assignment, operator loading workflow, door open/close + sensor events, collection confirmed by door events (not by the scan alone), temperature readings and alerts, offline detection, operator override. Real hardware stays blocked on controller/lock/sensor specs.
 
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
+| 6 — Payments | `providers.ts`: simulated (demo) / Telegram Payments (per-method token) / direct Click-Payme-Uzum listed as "needs merchant docs" (no invented APIs); `GET /payments/methods`; checkout refuses methods nobody can pay with (`payment_method_unavailable`); 30-minute hold returned to the customer + countdown on the pay page; late payments refused (`hold_expired`, order cancelled, stock back); Telegram pre-check declined after the hold; hourly cron releases expired holds; simulated declines logged (`failed`) with retry; finance report `GET /admin/finance` (payments, refunds, CakeOut commission, fridge-owner shares, supplier payables, still owed) + admin Finance section with CSV | see git log (`Phase 6: payments`) |
 | 5 — Accounts & supplier management | `PUT /me` (phone, bot language); profile page `/profile/` (roles, shortcuts, sign out) + menu link; partner app staff mode (Orders/Fridge/Help only, no money, no warning-level edits), join by `/partner/?staff=<code>` or bot link; owner Account tab: Team (invite link, staff list, remove) + Documents (upload, status, open); admin: People & access (admins, locker operators, couriers) + supplier document review; staff overview hides money | see git log (`Phase 5: accounts and supplier management`) |
 | 4 — Frontend on real data | Live mode never shows the bundled sample catalog: loading skeleton, honest error + "Try again" (home, catalog, product, cart, points, supplier); catalog/stock responses validated before use; new supplier profile page `/supplier/?id=` linked from product pages and cards | see git log (`Phase 4: frontend on real data`) |
 | 3b — Data model | Migration 0013: `order_suborders`, `payments` + `payment_events` (dedup, duplicate callbacks logged), `audit_log` (automatic for /admin, /provider, /owner writes, masked; door opens), currency columns, `user_roles` (supplier staff, locker operator, courier) + super admin rules, staff invites (web + bot link), private `supplier_documents`; API for all of it; CORS fix for `Idempotency-Key`; docs `DATABASE.md`, ADR-006 | see git log (`Phase 3b: data model`) |
@@ -39,10 +40,19 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Phase 5: added `apps/web/app/profile/page.tsx`, `apps/web/components/{PartnerTeam,AdminAccess}.tsx`, `apps/api/scripts/e2e-accounts.mjs`;
   changed `apps/api/src/index.ts`, `apps/api/scripts/run-e2e.mjs`, `apps/web/{app/partner/page.tsx,app/admin/page.tsx,components/PartnerDashboard.tsx,components/Telegram.tsx,lib/store.tsx,lib/telegram.ts,lib/i18n.ts,app/globals.css}`.
 
+- Phase 6: added `apps/api/src/{providers,finance}.ts`, `apps/api/test/providers.test.ts`, `apps/api/scripts/e2e-payments.mjs`,
+  `apps/web/components/AdminFinance.tsx`; changed `apps/api/src/{index,bot}.ts`, `apps/api/scripts/run-e2e.mjs`,
+  `apps/web/{app/pay/page.tsx,app/cart/page.tsx,app/admin/page.tsx,lib/api.ts,lib/i18n.ts,app/globals.css}`.
+
 ## Environments created in Phase 2 (Cloudflare, free tier)
 - D1 `cakeout-staging` (EEUR), Worker `cakeout-api-staging` (own random secrets, `TG_DRY_RUN=1`, `DEMO_PAYMENTS=1`),
   Worker `cakeout-staging` (static website). Production untouched (API not redeployed in Phase 2).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
+
+## Tests (end of Phase 6)
+- `npm run check`: 0 lint errors / 46 warnings, 36 unit tests (new providers tests); `npm run test:e2e`: 13 suites / 333 checks (new `e2e-payments`: 15).
+- Staging: `/payments/methods` lists all three via the simulated provider; pay page shows the countdown and the declined-payment notice, retry possible.
+- Production NOT changed.
 
 ## Tests (end of Phase 5)
 - `npm run check`: 0 lint errors / 46 warnings, 31 unit tests; `npm run test:e2e`: 12 suites / 318 checks (new `e2e-accounts`: 11); demo build OK.
@@ -93,8 +103,9 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Phase 6 on branch `claude/phase-6-payments` (from `claude/phase-5-accounts`): `payments/` adapter interface
-(create invoice, verify callback signature, parse event) with a `simulated` adapter replacing the inline demo pay;
-Telegram Payments adapter wraps the existing flow; Click/Payme/Uzum adapters stubbed with "needs merchant docs" (no
-invented APIs); show the 30-minute hold countdown on the pay page; failed/expired payment states; commission and
-supplier-payable report endpoint + admin view. Ask the owner before merging phase branches to `main` / deploying production.
+Phase 7 on branch `claude/phase-7-lockers` (from `claude/phase-6-payments`): migration 0014 — `compartments`
+(per fridge, size, temp profile, state), `locker_assignments` (order ↔ compartment), `locker_commands` (open/lock with
+ack), `locker_events` (door_opened/closed, temperature, heartbeat), temperature limits per fridge; operator loading
+screen; scan opens the order's compartment and the order becomes collected only after the door-closed event (with a
+timeout fallback); temperature + offline alerts to admins/operators; emergency open by admin with reason (audited).
+Simulator page extended to send door/temperature events. Ask the owner before merging to `main` / deploying production.

@@ -857,3 +857,15 @@ a.add.off { opacity: .4; pointer-events: none; }
 
 .rl-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 8px 0 12px; }
 .rl-form label { display: grid; gap: 4px; font-size: .88rem; }
+
+.pay-timer { display: flex; align-items: center; gap: 6px; margin: 0; font-size: .88rem; font-weight: 600; color: var(--pist); font-variant-numeric: tabular-nums; }
+.pay-timer.soon { color: #8a5a14; }
+.pay button:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ── Finance ── */
+.fn-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 6px 0 14px; }
+.fn-cards div { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper); padding: 10px 12px; display: grid; gap: 2px; }
+.fn-cards div.hl { border-color: var(--rasp); background: var(--rasp-soft); }
+.fn-cards span { font-size: .78rem; color: var(--muted); }
+.fn-cards b { font-size: 1.05rem; }
+.fn-cards em { font-style: normal; font-size: .78rem; color: var(--muted); }

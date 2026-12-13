@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { fmtWeight, parseKey, unitOf, unitsLeft, type Variant } from "@/lib/sale";
 import { formatPrice, isAvailableAt, pointById, productById, productHref, supplierById, type Product } from "@/lib/data";
@@ -22,6 +22,19 @@ export default function CartPage() {
   const { t, l, lang, cart, setQty, clear, pointId, user, showToast, stock, refreshStock, catalogStatus } = useStore();
   const router = useRouter();
   const [pay, setPay] = useState<(typeof PAY)[number]>("Click");
+  // Live mode: which methods can actually be paid right now (no merchant account → not offered).
+  const [usable, setUsable] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    if (!apiEnabled) return;
+    api<{ method: string; available: boolean }[]>("/payments/methods")
+      .then((list) => {
+        const m = Object.fromEntries(list.map((x) => [x.method, x.available]));
+        setUsable(m);
+        const first = PAY.find((p) => m[p.toLowerCase()]);
+        if (first) setPay((cur) => (m[cur.toLowerCase()] ? cur : first));
+      })
+      .catch(() => setUsable(null));
+  }, []);
   const [phone, setPhone] = useState("+998 ");
   const [done, setDone] = useState<{ code: string; point: string } | null>(null);
   // Live mode: the order exists on the server and waits for payment in Telegram.
@@ -50,7 +63,7 @@ export default function CartPage() {
   const allAvailable = lines.every((x) => isAvailableAt(x.p, pointId));
   // Signed in with Telegram: the bot already knows the customer, so the phone is optional.
   const phoneOk = !!user || phone.replace(/\D/g, "").length === 12;
-  const canOrder = !!point && allAvailable && enough && phoneOk && (!apiEnabled || !!user) && !busy;
+  const canOrder = !!point && allAvailable && enough && (usable === null || !!usable[pay.toLowerCase()]) && phoneOk && (!apiEnabled || !!user) && !busy;
 
   if (placed) {
     return (
@@ -145,10 +158,12 @@ export default function CartPage() {
             <div className="pay-tg-head">{DEMO_PAY ? <Icon name="shield" size={20} /> : <TelegramLogo size={22} />}<b>{DEMO_PAY ? t("pay_title") : t("pay_tg_title")}</b></div>
             <p>{DEMO_PAY ? t("pay_demo") : t("pay_tg_note")}</p>
             <div className="pay">
-              {PAY.map((m) => (
-                <button key={m} data-m={m} className={pay === m ? "on" : ""} onClick={() => setPay(m)}>{m}</button>
-              ))}
+              {PAY.map((m) => {
+                const off = usable !== null && !usable[m.toLowerCase()];
+                return <button key={m} data-m={m} className={pay === m ? "on" : ""} disabled={off} title={off ? t("pay_unavailable") : undefined} onClick={() => setPay(m)}>{m}</button>;
+              })}
             </div>
+            {usable !== null && !Object.values(usable).some(Boolean) && <div className="notice">{t("pay_none_available")}</div>}
           </div>
           <div className="total-weight"><span className="muted"><Icon name="scale" size={14} /> {t("total_weight")}</span><b>{fmtWeight(totalWeight, lang)}</b></div>
           <div className="total"><span className="muted">{t("total")}</span><b>{formatPrice(total, lang)}</b></div>
