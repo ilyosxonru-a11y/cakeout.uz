@@ -889,3 +889,11 @@ a.add.off { opacity: .4; pointer-events: none; }
 .op-actions { display: grid; gap: 4px; }
 .op-actions input { font-size: .8rem; padding: 4px 6px; }
 .lk-items { display: grid; gap: 4px; } .lk-items .btn { justify-self: start; }
+
+/* ── Admin operations ── */
+.ao-row { cursor: pointer; }
+.ao-row:hover td { background: var(--sand); }
+.ao-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; padding: 8px 0; font-size: .86rem; }
+.ao-detail ul { margin: 4px 0 8px; padding-left: 16px; }
+.au-table td { vertical-align: top; }
+.rf-table tr.dim td { opacity: .5; }

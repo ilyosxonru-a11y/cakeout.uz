@@ -217,5 +217,28 @@ export async function lockerWatch(env: Env) {
     await env.DB.prepare(`UPDATE locker_assignments SET close_alerted = 1 WHERE order_id = ?`).bind(a.order_id).run();
     await alertOps(env, a.point_id, `🚪 ${a.compartment_id} (#${a.order_id}): eshik yopilmadi yoki tasdiqlanmadi / дверь не закрыта или не подтверждена`);
   }
-  return { offline: offline.length, openDoors: open.length };
+  return { offline: offline.length, openDoors: open.length, reminders: await remindPickups(env) };
+}
+
+export const REMIND_HOURS = 12;
+/** Orders waiting in a fridge whose code expires within 12 hours get one reminder with the PIN. */
+async function remindPickups(env: Env) {
+  const { results } = await env.DB.prepare(
+    `SELECT pc.order_id, pc.point_id, pc.expires_at, o.user_tg_id, o.cell, u.lang, p.name AS point_name
+     FROM pickup_credentials pc JOIN orders o ON o.id = pc.order_id JOIN users u ON u.tg_id = o.user_tg_id JOIN points p ON p.id = pc.point_id
+     JOIN locker_assignments a ON a.order_id = pc.order_id AND a.status = 'loaded'
+     WHERE pc.used_at IS NULL AND pc.reminded = 0 AND pc.expires_at > datetime('now') AND pc.expires_at <= datetime('now', ?)`,
+  ).bind(`+${REMIND_HOURS} hours`).all<{ order_id: string; point_id: string; expires_at: string; user_tg_id: number; cell: string | null; lang: string | null; point_name: string }>();
+  for (const r of results) {
+    await env.DB.prepare(`UPDATE pickup_credentials SET reminded = 1 WHERE order_id = ?`).bind(r.order_id).run();
+    const lg = r.lang === "ru" ? "ru" : "uz";
+    const pin = (await credentialFor(env, r.order_id, r.point_id)).pin ?? "—";
+    const point = esc(json<L>(r.point_name, {})[lg] ?? r.point_id);
+    const until = new Date(Date.parse(`${r.expires_at.replace(" ", "T")}Z`) + 5 * 3600_000).toISOString().slice(0, 16).replace("T", " "); // Tashkent time
+    await sendMessage(env, r.user_tg_id, lg === "ru"
+      ? `⏰ Заказ #${r.order_id} ждёт вас: ${point}${r.cell ? `, ячейка ${r.cell}` : ""}. Код <b>${pin}</b> действует до ${until}.`
+      : `⏰ Buyurtma #${r.order_id} sizni kutmoqda: ${point}${r.cell ? `, yacheyka ${r.cell}` : ""}. <b>${pin}</b> kodi ${until} gacha amal qiladi.`,
+      [[{ text: lg === "ru" ? "🔳 Открыть QR-код" : "🔳 QR kodni ochish", web_app: { url: `${env.SITE_ORIGIN}/orders/` } }]]);
+  }
+  return results.length;
 }

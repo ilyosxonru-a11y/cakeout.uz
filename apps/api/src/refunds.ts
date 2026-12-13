@@ -153,8 +153,11 @@ export async function orderDetail(env: Env, id: string) {
       FROM order_items i JOIN suppliers s ON s.id = i.supplier_id WHERE i.order_id = ?`).bind(id).all<Record<string, unknown>>(),
     env.DB.prepare(`SELECT id, amount, reason, lines, method, restocked, created_at FROM refunds WHERE order_id = ? ORDER BY id`).bind(id).all<Record<string, unknown>>(),
   ]);
+  const locker = await env.DB.prepare(`SELECT a.status, a.compartment_id, c.label, a.assigned_at, a.loaded_at, a.opened_at, a.collected_at, a.note
+    FROM locker_assignments a JOIN compartments c ON c.id = a.compartment_id WHERE a.order_id = ?`).bind(id).first();
   return {
     ...o,
+    locker,
     refundable: REFUNDABLE.includes(o.status as string),
     items: items.map((i) => ({ ...i, name: json(i.name as string, null) })),
     refunds: refunds.map((r) => ({ ...r, lines: json(r.lines as string, []) })),

@@ -80,6 +80,15 @@ const requireSupplier = (ownerOnly = false) =>
     await next();
   };
 const isSuperAdmin = (env: Env, tgId: number) => isAdminId(env, tgId);
+/** Operator routes: admins, or anyone with a locker_operator role somewhere. Checked before reading the request. */
+const requireOperator = () =>
+  async (c: Context<{ Bindings: Env; Variables: Vars }>, next: () => Promise<void>) => {
+    const u = await loadUser(c);
+    if (!u) return bad(c, "unauthorized", 401);
+    if (u.role !== "admin" && !(await c.env.DB.prepare(`SELECT 1 FROM user_roles WHERE tg_id = ? AND role = 'locker_operator'`).bind(u.tg_id).first())) return bad(c, "forbidden", 403);
+    c.set("user", u);
+    await next();
+  };
 /** Locker operators: for one fridge or all (point_id NULL). Admins count as operators everywhere. */
 async function canOperate(env: Env, u: UserRow, pointId: string) {
   if (u.role === "admin") return true;
@@ -570,6 +579,33 @@ app.get("/admin/finance", requireUser("admin"), async (c) => {
   return c.json(await financeReport(c.env, p.from, p.to));
 });
 
+// ── Admin: orders and customers ──
+app.get("/admin/orders", requireUser("admin"), async (c) => {
+  const status = c.req.query("status"), point = c.req.query("point"), q = (c.req.query("q") ?? "").trim();
+  const where: string[] = [], args: (string | number)[] = [];
+  if (status) { where.push("o.status = ?"); args.push(status); }
+  if (point) { where.push("o.point_id = ?"); args.push(point); }
+  if (q) { where.push("(o.id LIKE ? OR u.first_name LIKE ? OR u.username LIKE ? OR CAST(u.tg_id AS TEXT) = ?)"); args.push(`%${q.toUpperCase()}%`, `%${q}%`, `%${q}%`, q); }
+  const { results } = await c.env.DB.prepare(
+    `SELECT o.id, o.status, o.total, o.refunded_amount, o.point_id, o.pay_method, o.demo_paid, o.created_at, o.paid_at, o.picked_up_at, o.cell,
+       u.tg_id, u.first_name, u.username, a.status AS locker, a.compartment_id
+     FROM orders o JOIN users u ON u.tg_id = o.user_tg_id LEFT JOIN locker_assignments a ON a.order_id = o.id
+     ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY o.created_at DESC LIMIT 200`,
+  ).bind(...args).all();
+  return c.json(results);
+});
+app.get("/admin/customers", requireUser("admin"), async (c) => {
+  const q = (c.req.query("q") ?? "").trim();
+  const { results } = await c.env.DB.prepare(
+    `SELECT u.tg_id, u.first_name, u.last_name, u.username, u.phone, u.lang, u.role, u.created_at,
+       COUNT(o.id) AS orders, COALESCE(SUM(CASE WHEN o.paid_at IS NOT NULL THEN o.total - o.refunded_amount END), 0) AS spent, MAX(o.created_at) AS last_order
+     FROM users u LEFT JOIN orders o ON o.user_tg_id = u.tg_id
+     ${q ? "WHERE u.first_name LIKE ? OR u.username LIKE ? OR u.phone LIKE ? OR CAST(u.tg_id AS TEXT) = ?" : ""}
+     GROUP BY u.tg_id ORDER BY last_order DESC NULLS LAST, u.created_at DESC LIMIT 200`,
+  ).bind(...(q ? [`%${q}%`, `%${q}%`, `%${q}%`, q] : [])).all();
+  return c.json(results);
+});
+
 // ── Admin: audit log and payments ──
 app.get("/admin/audit", requireUser("admin"), async (c) => {
   const entity = c.req.query("entity"), id = c.req.query("id");
@@ -619,7 +655,7 @@ app.post("/locker/commands/:id/ack", async (c) => {
 });
 
 // Operator dashboard for one fridge: health, compartments, orders waiting to be loaded.
-app.get("/operator/points/:id", requireUser(), async (c) => {
+app.get("/operator/points/:id", requireOperator(), async (c) => {
   const pointId = c.req.param("id")!;
   if (!(await canOperate(c.env, c.get("user"), pointId))) return bad(c, "forbidden", 403);
   const [p, comps, queue] = await Promise.all([
@@ -635,7 +671,7 @@ app.get("/operator/points/:id", requireUser(), async (c) => {
   if (!p) return bad(c, "not_found", 404);
   return c.json({ point: { ...p, name: json(p.name as string, null) }, compartments: comps.results, queue: queue.results });
 });
-app.post("/operator/load", requireUser(), async (c) => {
+app.post("/operator/load", requireOperator(), async (c) => {
   const { orderId } = await c.req.json<{ orderId: string }>();
   const o = await c.env.DB.prepare(`SELECT point_id FROM orders WHERE id = ?`).bind(orderId ?? "").first<{ point_id: string }>();
   if (!o) return bad(c, "not_found", 404);
@@ -643,7 +679,7 @@ app.post("/operator/load", requireUser(), async (c) => {
   const r = await startLoading(c.env, orderId, `user:${c.get("user").tg_id}`);
   return "error" in r ? bad(c, r.error, r.error === "not_found" ? 404 : 409) : c.json(r);
 });
-app.post("/operator/orders/:id/collected", requireUser(), async (c) => {
+app.post("/operator/orders/:id/collected", requireOperator(), async (c) => {
   const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: undefined }));
   if (!reason || reason.trim().length < 3) return bad(c, "reason_required");
   const o = await c.env.DB.prepare(`SELECT point_id FROM orders WHERE id = ?`).bind(c.req.param("id")).first<{ point_id: string }>();
@@ -651,7 +687,7 @@ app.post("/operator/orders/:id/collected", requireUser(), async (c) => {
   if (!(await canOperate(c.env, c.get("user"), o.point_id))) return bad(c, "forbidden", 403);
   return (await confirmCollected(c.env, c.req.param("id")!, c.get("user").tg_id, reason.trim())) ? c.json({ ok: true }) : bad(c, "not_opened", 409);
 });
-app.put("/operator/compartments/:id", requireUser(), async (c) => {
+app.put("/operator/compartments/:id", requireOperator(), async (c) => {
   const { state } = await c.req.json<{ state: "free" | "out_of_service" }>();
   if (!["free", "out_of_service"].includes(state)) return bad(c, "bad_state");
   const cm = await c.env.DB.prepare(`SELECT point_id, state FROM compartments WHERE id = ?`).bind(c.req.param("id")).first<{ point_id: string; state: string }>();

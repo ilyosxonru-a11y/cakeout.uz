@@ -15,6 +15,7 @@ import { AdminRefunds } from "@/components/AdminRefunds";
 import { AdminLowStock } from "@/components/AdminLowStock";
 import { AdminPilot } from "@/components/AdminPilot";
 import { AdminFinance } from "@/components/AdminFinance";
+import { AdminAuditLog, AdminCustomers, AdminDevices, AdminOrders } from "@/components/AdminOps";
 import { AdminDocuments, AdminRoles } from "@/components/AdminAccess";
 import type { Key } from "@/lib/i18n";
 
@@ -57,11 +58,15 @@ export default function AdminPage() {
           <button className="btn tg" onClick={webhook}><Icon name="send" size={18} /> {t("adm_webhook")}</button>
           <AdminPilot />
           <Review />
+          <AdminOrders />
           <AdminRefunds />
           <AdminLowStock />
           <Applications />
           <AdminDocuments />
           <AdminRoles />
+          <AdminCustomers />
+          <AdminDevices />
+          <AdminAuditLog />
           <Fees />
           <AdminFinance />
           <Report />

@@ -3,12 +3,13 @@
 Follows the master development instruction (phases 1–11). Updated at the end of every phase.
 
 ## Current phase
-**Phase 7 done.** **Next: Phase 8 — notifications and administration**: remaining Telegram events (supplier accepted, pickup reminder before the code expires), admin views for customers, orders, payments and audit log, supplier settlement view; check every role's permissions.
+**Phase 8 done.** **Next: Phase 9 — security, testing and QA** (race on the last item, duplicate callbacks, replay/expiry, door faults, temperature excursions, uncollected orders, unauthorized access, refunds, backup/restore drill with D1 Time Travel; dependency audit; fix critical/high issues).
 
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
+| 8 — Notifications & administration | Customer notices: supplier accepted; everything prepared ("on its way to the fridge"); **"ready" now means loaded into the fridge** (set by loading, with compartment + PIN) — suppliers marking ready no longer tell customers to come; pickup reminder once when <12 h are left on the code (migration 0015, Tashkent time). Admin: orders list (search, status/fridge filters) with detail (items, payments + events, locker timeline, audit), customers list (orders, spend), door readers (add with key shown once, list, disable), audit log viewer. Operator routes check the role before reading the request. Partner settlements: existing monthly table (sales, commission, net, paid out) + "still owed" on the overview | see git log (`Phase 8: notifications and administration`) |
 | 7 — Smart locker (simulated) | Migration 0014: `compartments` (one per cell, created for every fridge and kept in sync with capacity), `locker_assignments`, `locker_commands` (open with ack, 60 s expiry), `locker_events`, fridge temperature range + health columns; loading workflow (reserve → door closed → order ready + customer message with compartment and PIN); scan opens the order's compartment, collection only on door-closed (code used first, given back if it can't open); demo auto-loads unloaded orders; alerts (temperature, offline 10 min, unconfirmed door 5 min, lock fault, failed open) to admins + that fridge's operators, once per incident; operator override with reason; admin emergency open with reason; out-of-service compartments; full refund cancels the assignment and asks staff to empty it; operator page `/operator/`; simulator gets close-door + temperature + heartbeat; ADR-007 | see git log (`Phase 7: smart locker`) |
 | 6 — Payments | `providers.ts`: simulated (demo) / Telegram Payments (per-method token) / direct Click-Payme-Uzum listed as "needs merchant docs" (no invented APIs); `GET /payments/methods`; checkout refuses methods nobody can pay with (`payment_method_unavailable`); 30-minute hold returned to the customer + countdown on the pay page; late payments refused (`hold_expired`, order cancelled, stock back); Telegram pre-check declined after the hold; hourly cron releases expired holds; simulated declines logged (`failed`) with retry; finance report `GET /admin/finance` (payments, refunds, CakeOut commission, fridge-owner shares, supplier payables, still owed) + admin Finance section with CSV | see git log (`Phase 6: payments`) |
 | 5 — Accounts & supplier management | `PUT /me` (phone, bot language); profile page `/profile/` (roles, shortcuts, sign out) + menu link; partner app staff mode (Orders/Fridge/Help only, no money, no warning-level edits), join by `/partner/?staff=<code>` or bot link; owner Account tab: Team (invite link, staff list, remove) + Documents (upload, status, open); admin: People & access (admins, locker operators, couriers) + supplier document review; staff overview hides money | see git log (`Phase 5: accounts and supplier management`) |
@@ -49,10 +50,18 @@ Follows the master development instruction (phases 1–11). Updated at the end o
   changed `apps/api/src/{index,security,refunds}.ts`, `apps/api/scripts/{e2e-sales,e2e-refunds,run-e2e}.mjs`,
   `apps/web/{app/locker/page.tsx,app/admin/page.tsx,app/profile/page.tsx,lib/i18n.ts,app/globals.css}`, `docs/ARCHITECTURE_DECISIONS.md`.
 
+- Phase 8: added `apps/api/migrations/0015_pickup_reminders.sql`, `apps/api/scripts/e2e-admin.mjs`, `apps/web/components/AdminOps.tsx`;
+  changed `apps/api/src/{index,orders,locker,refunds}.ts`, `apps/api/scripts/{e2e,run-e2e}.mjs`, `apps/web/{app/admin/page.tsx,lib/i18n.ts,app/globals.css}`.
+
 ## Environments created in Phase 2 (Cloudflare, free tier)
 - D1 `cakeout-staging` (EEUR), Worker `cakeout-api-staging` (own random secrets, `TG_DRY_RUN=1`, `DEMO_PAYMENTS=1`),
   Worker `cakeout-staging` (static website). Production untouched (API not redeployed in Phase 2).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
+
+## Tests (end of Phase 8)
+- `npm run check`: 0 lint errors / 46 warnings, 36 unit tests; `npm run test:e2e`: 15 suites / 386 checks. New `e2e-admin` reads every route from the source and calls each admin / partner / operator route as an anonymous visitor (expects 401) and as a plain customer (expects 403), plus every locker route — it found 3 operator routes that leaked "not found"/"bad request" before the permission check (fixed).
+- Staging (migration 0015): admin orders list + detail (items, payment events, locker timeline, audit) checked in the browser.
+- Production NOT changed.
 
 ## Tests (end of Phase 7)
 - `npm run check`: 0 lint errors / 46 warnings, 36 unit tests; `npm run test:e2e`: 14 suites / 371 checks (new `e2e-locker`: 38; sales and refunds now close the door to complete pickup).
@@ -114,8 +123,9 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Phase 8 on branch `claude/phase-8-admin` (from `claude/phase-7-lockers`): notifications — supplier accepted
-(customer), pickup reminder 12 h before the code expires (cron), refund already sent; admin pages — customers list,
-orders list with filters + order detail (lines, payments, locker, audit), payments list, audit log viewer, door
-readers (add/list/switch off, key shown once); partner "Settlements" (monthly payable, commission, paid out);
-permissions review for every role. Ask the owner before merging to `main` / deploying production.
+Phase 9 on branch `claude/phase-9-qa` (from `claude/phase-8-admin`): new `e2e-qa` suite for the scenarios the
+owner listed (simultaneous purchase of the last item, duplicate callbacks, failed/expired payments, supplier
+rejection + refund, wrong PINs, replayed/expired codes, reader offline, door not opening / left open, temperature
+excursion, uncollected order, unauthorized supplier/admin access); written security review (auth, authz, validation,
+rate limits, payment and locker security, data exposure) in `docs/SECURITY_REVIEW.md`; `npm audit`; backup/restore
+drill on STAGING with D1 Time Travel (bookmark → change → restore → verify), documented. Fix critical/high findings.

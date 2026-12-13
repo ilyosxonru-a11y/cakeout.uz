@@ -100,9 +100,12 @@ await hook({ callback_query: { id: "cb1", from: from(2002), data: `rdy:${o2.id}:
 mine = (await call("GET", "/orders", null, cust.token)).data;
 ok(mine.find((o) => o.id === o2.id).status === "paid", "a stranger pressing the partner's Telegram button changes nothing");
 ok((await call("PATCH", `/provider/orders/${o2.id}`, { status: "ready" }, prov.token)).data?.ok, "partner marks the order ready");
+ok((await call("GET", "/orders", null, cust.token)).data.find((o) => o.id === o2.id).status === "preparing", "prepared, but not ready until it's in the fridge");
+const ld = (await call("POST", "/operator/load", { orderId: o2.id }, admin.token)).data;
+await call("POST", "/locker/events", { pointId: "tsh-amir", type: "door_closed", compartmentId: ld.compartmentId }, admin.token);
 mine = (await call("GET", "/orders", null, cust.token)).data;
 const done = mine.find((o) => o.id === o2.id);
-ok(done.status === "ready" && /^\d{6}$/.test(done.pickup_code), "order is ready and the customer now sees the 6-digit pickup code");
+ok(done.status === "ready" && /^\d{6}$/.test(done.pickup_code) && done.cell === ld.label, "loaded into the fridge → ready, with compartment and 6-digit code");
 
 // 8. Money split: 1% platform, 1% refrigerator owner, rest to the supplier; rates frozen per order
 const bal = async () => (await call("GET", "/admin/balances", null, admin.token)).data;

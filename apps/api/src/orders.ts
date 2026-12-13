@@ -12,9 +12,10 @@ export type SupplierStatus = "accepted" | "ready" | "handed_over" | "rejected";
 
 const T = {
   paid: { uz: "✅ To'lov qabul qilindi! Buyurtma #{id} tayyorlanmoqda. Tayyor bo'lganda olish kodini yuboramiz.", ru: "✅ Оплата получена! Заказ #{id} готовится. Когда он будет готов, пришлём код получения." },
-  ready: { uz: "🎉 Buyurtma #{id} tayyor!\n\n📍 {point}\n🔑 Olish kodi: <b>{code}</b>{cell}\n\nKodni avtomat ekraniga kiriting.", ru: "🎉 Заказ #{id} готов!\n\n📍 {point}\n🔑 Код получения: <b>{code}</b>{cell}\n\nВведите код на экране постамата." },
   paidQr: { uz: "✅ To'lov qabul qilindi! Buyurtma #{id}\n📍 {point}\n\nQR kodingiz tayyor — uni muzlatgichdagi o'quvchiga ko'rsating, eshik o'zi ochiladi. 🔑 Zaxira kod: <b>{code}</b>", ru: "✅ Оплата получена! Заказ #{id}\n📍 {point}\n\nВаш QR-код готов — покажите его считывателю на холодильнике, дверь откроется сама. 🔑 Запасной код: <b>{code}</b>" },
   qrBtn: { uz: "🔳 QR kodni ochish", ru: "🔳 Открыть QR-код" },
+  accepted: { uz: "👩‍🍳 Qandolatchi buyurtma #{id} ni tayyorlashni boshladi.", ru: "👩‍🍳 Кондитер начал готовить заказ #{id}." },
+  prepared: { uz: "📦 Buyurtma #{id} tayyorlandi va muzlatgichga olib ketilmoqda ({point}). Qo'yilishi bilan yacheyka va kodni yuboramiz.", ru: "📦 Заказ #{id} приготовлен и едет в холодильник ({point}). Как только его положат, пришлём ячейку и код." },
   rejected: { uz: "⚠️ Buyurtma #{id}dagi ba'zi mahsulotlarni qandolatchi tayyorlay olmaydi. Pul qaytariladi — operator siz bilan bog'lanadi.", ru: "⚠️ Кондитер не может приготовить часть заказа #{id}. Деньги вернём — с вами свяжется оператор." },
   newOrder: { uz: "🆕 Yangi buyurtma #{id}\n📍 {point}\n\n{lines}\n\nJami: <b>{total}</b>", ru: "🆕 Новый заказ #{id}\n📍 {point}\n\n{lines}\n\nИтого: <b>{total}</b>" },
   accept: { uz: "✅ Qabul qilish", ru: "✅ Принять" },
@@ -138,17 +139,11 @@ export async function setSupplierStatus(env: Env, orderId: string, supplierId: s
   const { results } = await env.DB.prepare(`SELECT supplier_status FROM order_items WHERE order_id = ?`).bind(orderId).all<{ supplier_status: string }>();
   const live = results.filter((x) => x.supplier_status !== "rejected");
   const allReady = live.length > 0 && live.every((x) => x.supplier_status === "ready" || x.supplier_status === "handed_over");
-  const next = allReady ? "ready" : "preparing";
-  if (next !== o.status) {
-    await env.DB.prepare(`UPDATE orders SET status = ?, updated_at = datetime('now') WHERE id = ?`).bind(next, orderId).run();
-    if (next === "ready") {
-      await sendMessage(env, o.user_tg_id, fill(T.ready[lang], {
-        id: o.id,
-        point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[lang]),
-        code: (await credentialFor(env, o.id, o.point_id)).pin ?? "—",
-        cell: o.cell ? `\n🗄 ${o.cell}` : "",
-      }));
-    }
-  }
+  // "ready" for the customer means "in the fridge": that's set when staff load it (locker.ts). Here the order is
+  // only "preparing"; the customer hears when a supplier starts and when everything is prepared.
+  if (o.status === "paid") await env.DB.prepare(`UPDATE orders SET status = 'preparing', updated_at = datetime('now') WHERE id = ? AND status = 'paid'`).bind(orderId).run();
+  const point = esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[lang]);
+  if (status === "accepted" && o.status === "paid") await sendMessage(env, o.user_tg_id, fill(T.accepted[lang], { id: o.id }));
+  if (allReady && (status === "ready" || status === "handed_over")) await sendMessage(env, o.user_tg_id, fill(T.prepared[lang], { id: o.id, point }));
   return true;
 }
