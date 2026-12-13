@@ -14,10 +14,11 @@ import { cleanLimits, levelOf, limitFor, lowStockList } from "./lowstock";
 import { checkoutUrl, holdExpired, holdExpiresAt, methodStatus, providerFor, type Method } from "./providers";
 import { paymentEvent } from "./payments";
 import { financeReport, period } from "./finance";
+import { ackCommand, confirmCollected, emergencyOpen, ensureCompartments, EVENT_TYPES, handleEvent, lockerWatch, openForPickup, pendingCommands, startLoading, type EventType } from "./locker";
 import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
 import { cancelOrder, needsStock, openableStatuses, putBackStock, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
-import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, issueCredential, pruneRateLimits, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
+import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, releaseCredential, issueCredential, pruneRateLimits, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
 import { esc, sendMessage, tg } from "./telegram";
 import { audit, auditWrites } from "./audit";
 import { claimStaff } from "./staff";
@@ -447,15 +448,17 @@ app.post("/locker/scan", async (c) => {
   if (o.status === "picked_up") return c.json({ open: false, reason: "already_collected" });
   if (o.status === "refunded") return c.json({ open: false, reason: "refunded" });
   if (!openableStatuses(c.env).includes(o.status)) return c.json({ open: false, reason: o.status === "awaiting_payment" ? "not_paid" : "not_ready" });
-  if (!(await useCredential(c.env, o.id))) return c.json({ open: false, reason: "already_collected" }); // single use, even under races
+  const by = devicePoint ? `device:${c.req.header("x-device-id")}` : `user:${c.get("user")?.tg_id}`;
+  // Open the compartment this order is in. The order is NOT collected yet: that needs the door-closed event.
+  // Use the code first (single use, even under races), then open; if the compartment can't open, give the code back.
+  if (!(await useCredential(c.env, o.id))) return c.json({ open: false, reason: "already_collected" });
+  const opened = await openForPickup(c.env, o.id, pointId, by);
+  if ("error" in opened) { await releaseCredential(c.env, o.id); return c.json({ open: false, reason: opened.error }); }
   await audit(c.env, devicePoint
-    ? { actorType: "device", actorId: c.req.header("x-device-id"), action: "door.open", entity: "order", entityId: o.id, details: { pointId } }
-    : { actorType: "user", actorId: c.get("user")?.tg_id, action: "door.open", entity: "order", entityId: o.id, details: { pointId, simulator: true } });
-  await c.env.DB.prepare(`UPDATE orders SET status = 'picked_up', picked_up_at = datetime('now'), updated_at = datetime('now') WHERE id = ? AND status != 'picked_up'`).bind(o.id).run();
-  await c.env.DB.prepare(`UPDATE order_items SET supplier_status = 'handed_over' WHERE order_id = ? AND supplier_status != 'rejected'`).bind(o.id).run();
+    ? { actorType: "device", actorId: c.req.header("x-device-id"), action: "door.open", entity: "order", entityId: o.id, details: { pointId, compartment: opened.compartmentId } }
+    : { actorType: "user", actorId: c.get("user")?.tg_id, action: "door.open", entity: "order", entityId: o.id, details: { pointId, compartment: opened.compartmentId, simulator: true } });
   const { results: items } = await c.env.DB.prepare(`SELECT product_id, variant, qty - refunded_qty AS qty, name, unit_weight_g FROM order_items WHERE order_id = ? AND qty > refunded_qty`).bind(o.id).all<Record<string, unknown>>();
-  await sendMessage(c.env, o.user_tg_id, `🔓 Eshik ochildi — buyurtma #${o.id}. Yoqimli ishtaha! 🍰\nДверь открыта — заказ #${o.id}. Приятного аппетита!`);
-  return c.json({ open: true, orderId: o.id, cell: o.cell, items: items.map((i) => ({ ...i, name: json(i.name as string, null) })) });
+  return c.json({ open: true, orderId: o.id, compartmentId: opened.compartmentId, cell: opened.label, commandId: opened.commandId, items: items.map((i) => ({ ...i, name: json(i.name as string, null) })) });
 });
 
 // ── Roles: admins, locker operators, couriers (SUPER_ADMIN = ADMIN_TG_IDS secret) ──
@@ -582,6 +585,97 @@ app.get("/admin/payments", requireUser("admin"), async (c) => {
     c.env.DB.prepare(`SELECT id, order_id, payment_id, provider, type, amount, created_at FROM payment_events ${order ? "WHERE order_id = ?" : ""} ORDER BY id DESC LIMIT 300`).bind(...(order ? [order] : [])).all(),
   ]);
   return c.json({ payments, events });
+});
+
+// ── Smart locker: device events + commands, operator loading, overrides ──
+/** Who is acting at this fridge: its own door reader (id + key), or a signed-in operator / admin (simulator, dashboard). */
+async function lockerActor(c: Context<{ Bindings: Env; Variables: Vars }>, pointId: string): Promise<string | null> {
+  const dp = await deviceFridge(c.env, c.req.header("x-device-id"), c.req.header("x-locker-key"));
+  if (dp) return dp === pointId ? `device:${c.req.header("x-device-id")}` : null;
+  const u = await loadUser(c);
+  if (!u || !(await canOperate(c.env, u, pointId))) return null;
+  c.set("user", u);
+  return `user:${u.tg_id}`;
+}
+app.post("/locker/events", async (c) => {
+  const b = await c.req.json<{ pointId: string; type: EventType; compartmentId?: string | null; value?: number | null }>();
+  const by = await lockerActor(c, b.pointId ?? "");
+  if (!by) return bad(c, "unauthorized", 401);
+  if (!EVENT_TYPES.includes(b.type)) return bad(c, "bad_event");
+  if (b.type === "temperature" && (typeof b.value !== "number" || !Number.isFinite(b.value) || b.value < -40 || b.value > 60)) return bad(c, "bad_value");
+  if (b.compartmentId && !(await c.env.DB.prepare(`SELECT 1 FROM compartments WHERE id = ? AND point_id = ?`).bind(b.compartmentId, b.pointId).first())) return bad(c, "bad_compartment");
+  return c.json({ ok: true, ...(await handleEvent(c.env, b.pointId, b, by)) });
+});
+app.get("/locker/commands", async (c) => {
+  const pointId = c.req.query("pointId") ?? "";
+  const by = await lockerActor(c, pointId);
+  if (!by) return bad(c, "unauthorized", 401);
+  return c.json(await pendingCommands(c.env, pointId));
+});
+app.post("/locker/commands/:id/ack", async (c) => {
+  const b = await c.req.json<{ pointId: string; ok?: boolean }>();
+  if (!(await lockerActor(c, b.pointId ?? ""))) return bad(c, "unauthorized", 401);
+  return (await ackCommand(c.env, b.pointId, Number(c.req.param("id")), b.ok !== false)) ? c.json({ ok: true }) : bad(c, "not_found", 404);
+});
+
+// Operator dashboard for one fridge: health, compartments, orders waiting to be loaded.
+app.get("/operator/points/:id", requireUser(), async (c) => {
+  const pointId = c.req.param("id")!;
+  if (!(await canOperate(c.env, c.get("user"), pointId))) return bad(c, "forbidden", 403);
+  const [p, comps, queue] = await Promise.all([
+    c.env.DB.prepare(`SELECT id, name, cells, temp_min, temp_max, last_temp, last_temp_at, last_heartbeat_at, temp_alerted, offline_alerted,
+      EXISTS (SELECT 1 FROM locker_devices d WHERE d.point_id = points.id AND d.active = 1) AS has_device FROM points WHERE id = ?`).bind(pointId).first<Record<string, unknown>>(),
+    c.env.DB.prepare(`SELECT cm.id, cm.label, cm.size, cm.state, cm.door, a.order_id, a.status AS assignment, a.opened_at
+      FROM compartments cm LEFT JOIN locker_assignments a ON a.compartment_id = cm.id AND a.status IN ('loading', 'loaded', 'opened') WHERE cm.point_id = ? ORDER BY cm.label`).bind(pointId).all(),
+    c.env.DB.prepare(`SELECT o.id, o.status, o.paid_at, (SELECT COUNT(*) FROM order_items i WHERE i.order_id = o.id AND i.qty > i.refunded_qty) AS lines,
+      (SELECT GROUP_CONCAT(DISTINCT i.supplier_status) FROM order_items i WHERE i.order_id = o.id) AS supplier_statuses
+      FROM orders o LEFT JOIN locker_assignments a ON a.order_id = o.id AND a.status != 'cancelled'
+      WHERE o.point_id = ? AND o.status IN ('paid', 'preparing', 'ready') AND a.order_id IS NULL ORDER BY o.paid_at LIMIT 100`).bind(pointId).all(),
+  ]);
+  if (!p) return bad(c, "not_found", 404);
+  return c.json({ point: { ...p, name: json(p.name as string, null) }, compartments: comps.results, queue: queue.results });
+});
+app.post("/operator/load", requireUser(), async (c) => {
+  const { orderId } = await c.req.json<{ orderId: string }>();
+  const o = await c.env.DB.prepare(`SELECT point_id FROM orders WHERE id = ?`).bind(orderId ?? "").first<{ point_id: string }>();
+  if (!o) return bad(c, "not_found", 404);
+  if (!(await canOperate(c.env, c.get("user"), o.point_id))) return bad(c, "forbidden", 403);
+  const r = await startLoading(c.env, orderId, `user:${c.get("user").tg_id}`);
+  return "error" in r ? bad(c, r.error, r.error === "not_found" ? 404 : 409) : c.json(r);
+});
+app.post("/operator/orders/:id/collected", requireUser(), async (c) => {
+  const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: undefined }));
+  if (!reason || reason.trim().length < 3) return bad(c, "reason_required");
+  const o = await c.env.DB.prepare(`SELECT point_id FROM orders WHERE id = ?`).bind(c.req.param("id")).first<{ point_id: string }>();
+  if (!o) return bad(c, "not_found", 404);
+  if (!(await canOperate(c.env, c.get("user"), o.point_id))) return bad(c, "forbidden", 403);
+  return (await confirmCollected(c.env, c.req.param("id")!, c.get("user").tg_id, reason.trim())) ? c.json({ ok: true }) : bad(c, "not_opened", 409);
+});
+app.put("/operator/compartments/:id", requireUser(), async (c) => {
+  const { state } = await c.req.json<{ state: "free" | "out_of_service" }>();
+  if (!["free", "out_of_service"].includes(state)) return bad(c, "bad_state");
+  const cm = await c.env.DB.prepare(`SELECT point_id, state FROM compartments WHERE id = ?`).bind(c.req.param("id")).first<{ point_id: string; state: string }>();
+  if (!cm) return bad(c, "not_found", 404);
+  if (!(await canOperate(c.env, c.get("user"), cm.point_id))) return bad(c, "forbidden", 403);
+  // In use = an order is being loaded, waiting, or being collected there. A refunded order's leftovers can be cleared.
+  if (await c.env.DB.prepare(`SELECT 1 FROM locker_assignments WHERE compartment_id = ? AND status IN ('loading', 'loaded', 'opened')`).bind(c.req.param("id")).first()) return bad(c, "compartment_in_use", 409);
+  await c.env.DB.prepare(`UPDATE compartments SET state = ?, updated_at = datetime('now') WHERE id = ?`).bind(state, c.req.param("id")).run();
+  await audit(c.env, { actorType: "user", actorId: c.get("user").tg_id, action: `locker.compartment_${state}`, entity: "compartment", entityId: c.req.param("id") });
+  return c.json({ ok: true });
+});
+app.post("/admin/lockers/compartments/:id/open", requireUser("admin"), async (c) => {
+  const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: undefined }));
+  if (!reason || reason.trim().length < 3) return bad(c, "reason_required");
+  const id = await emergencyOpen(c.env, c.req.param("id")!, c.get("user").tg_id, reason.trim());
+  return id ? c.json({ ok: true, commandId: id }) : bad(c, "not_found", 404);
+});
+// Run the locker watch now (it also runs hourly): offline readers, doors opened for pickup but never closed.
+app.post("/admin/lockers/watch", requireUser("admin"), async (c) => c.json(await lockerWatch(c.env)));
+app.put("/admin/points/:id/temperature", requireUser("admin"), async (c) => {
+  const { min, max } = await c.req.json<{ min: number; max: number }>();
+  if (![min, max].every((v) => typeof v === "number" && v >= -30 && v <= 30) || min >= max) return bad(c, "bad_range");
+  const r = await c.env.DB.prepare(`UPDATE points SET temp_min = ?, temp_max = ? WHERE id = ?`).bind(min, max, c.req.param("id")).run();
+  return r.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
 });
 
 // ── Admin: door readers (one key per device) and pickup re-issue ──
@@ -944,13 +1038,17 @@ app.post("/admin/points", requireUser("admin"), async (c) => {
   const p = await c.req.json<PointInput>();
   const err = await validatePoint(c.env, p);
   if (err) return bad(c, err);
-  return c.json({ id: await createPoint(c.env, p) }, 201);
+  const id = await createPoint(c.env, p);
+  await ensureCompartments(c.env, id);
+  return c.json({ id }, 201);
 });
 app.patch("/admin/points/:id", requireUser("admin"), async (c) => {
   const p = await c.req.json<PointInput>();
   const err = await validatePoint(c.env, p);
   if (err) return bad(c, err);
-  return (await updatePoint(c.env, c.req.param("id")!, p)) ? c.json({ ok: true }) : bad(c, "not_found", 404);
+  if (!(await updatePoint(c.env, c.req.param("id")!, p))) return bad(c, "not_found", 404);
+  await ensureCompartments(c.env, c.req.param("id")!);
+  return c.json({ ok: true });
 });
 app.post("/admin/regions", requireUser("admin"), async (c) => {
   const r = await createRegion(c.env, (await c.req.json<{ name: { uz?: string; ru?: string; en?: string } }>()).name);
@@ -1007,6 +1105,7 @@ app.put("/admin/points/:id/capacity", requireUser("admin"), async (c) => {
   const { cells } = await c.req.json<{ cells: number }>();
   if (!Number.isInteger(cells) || cells < 0 || cells > 500) return bad(c, "bad_cells");
   const r = await c.env.DB.prepare(`UPDATE points SET cells = ? WHERE id = ?`).bind(cells, c.req.param("id")).run();
+  if (r.meta.changes) await ensureCompartments(c.env, c.req.param("id")!);
   return r.meta.changes ? c.json({ ok: true }) : bad(c, "not_found", 404);
 });
 app.get("/admin/bookings", requireUser("admin"), async (c) => {
@@ -1093,5 +1192,6 @@ export default {
     await checkFreshness(env);
     await pruneRateLimits(env);
     await releaseStale(env); // unpaid orders past their 30-minute hold give stock back even with no traffic
+    await lockerWatch(env); // readers gone quiet, doors opened for pickup but never closed
   },
 };

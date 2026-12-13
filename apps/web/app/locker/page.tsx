@@ -12,7 +12,7 @@ import { Icon } from "@/components/Icon";
 import { SignIn } from "@/components/Telegram";
 import type { Key } from "@/lib/i18n";
 
-type ScanResult = { open: true; orderId: string; cell: string | null; items: { product_id: string; variant: Variant; qty: number; name: L10n | null; unit_weight_g: number | null }[] } | { open: false; reason: string; pointId?: string };
+type ScanResult = { open: true; orderId: string; compartmentId: string; cell: string | null; items: { product_id: string; variant: Variant; qty: number; name: L10n | null; unit_weight_g: number | null }[] } | { open: false; reason: string; pointId?: string };
 
 type Detector = { detect: (src: CanvasImageSource) => Promise<{ rawValue: string }[]> };
 const hasDetector = () => typeof window !== "undefined" && "BarcodeDetector" in window;
@@ -31,6 +31,7 @@ export default function LockerPage() {
     if (!value.trim() || busy) return;
     setBusy(true);
     try {
+      setCollected(null);
       setResult(await api<ScanResult>("/locker/scan", { body: { pointId, code: value.trim() } }));
     } catch (e) {
       setResult({ open: false, reason: (e as { code?: string }).code ?? "error" });
@@ -66,12 +67,23 @@ export default function LockerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, pointId]);
 
-  // Close the "door" again after a few seconds, like the real lock.
+  // A refused scan clears after a few seconds. An opened compartment stays open until its door is closed —
+  // that door-closed event (from the real sensor, or the button below) is what marks the order collected.
   useEffect(() => {
-    if (!result) return;
-    const timer = setTimeout(() => { setResult(null); lastScan.current = ""; }, result.open ? 9000 : 5000);
+    if (!result || result.open) return;
+    const timer = setTimeout(() => { setResult(null); lastScan.current = ""; }, 5000);
     return () => clearTimeout(timer);
   }, [result]);
+  const [collected, setCollected] = useState<string | null>(null);
+  const [temp, setTemp] = useState("4.0");
+  const [sensorMsg, setSensorMsg] = useState<string | null>(null);
+  const sendEvent = (body: object) => api<{ collected?: string; alert?: string; recovered?: string }>("/locker/events", { body: { pointId, ...body } });
+  const closeDoor = async () => {
+    if (!result?.open) return;
+    const r = await sendEvent({ type: "door_closed", compartmentId: result.compartmentId });
+    setCollected(r.collected ?? null);
+    setResult(null); lastScan.current = "";
+  };
 
   if (!apiEnabled) return <div className="container empty"><div className="notice">{t("api_off")}</div></div>;
   if (!user) return <div className="container empty"><SignIn big /></div>;
@@ -115,8 +127,10 @@ export default function LockerPage() {
             </label>
             <button className="btn" disabled={busy || !code.trim()}>{t("lk_scan")}</button>
           </form>
+          {collected && !result && <div className="notice lk-done">✅ {t("lk_collected", { id: collected })}</div>}
           {result?.open && (
             <div className="lk-items">
+              <button className="btn small" style={{ marginBottom: 8 }} onClick={closeDoor}>{t("lk_close_door")}</button>
               <b>{t("lk_take")}</b>
               <ul>
                 {result.items.map((i) => (
@@ -125,6 +139,18 @@ export default function LockerPage() {
               </ul>
             </div>
           )}
+          <div className="lk-sensors">
+            <b>{t("lk_sensors")}</b>
+            <div className="dc-upload">
+              <input className="fs-input" inputMode="decimal" value={temp} onChange={(e) => setTemp(e.target.value)} aria-label="°C" /> °C
+              <button className="btn ghost small" onClick={async () => {
+                const r = await sendEvent({ type: "temperature", value: Number(temp.replace(",", ".")) }).catch(() => null);
+                setSensorMsg(r?.alert ? t("lk_temp_alert") : r?.recovered ? t("lk_temp_ok_again") : t("lk_sent"));
+              }}>{t("lk_send_temp")}</button>
+              <button className="btn ghost small" onClick={async () => { await sendEvent({ type: "heartbeat" }).catch(() => null); setSensorMsg(t("lk_sent")); }}>{t("lk_heartbeat")}</button>
+            </div>
+            {sensorMsg && <span className="meta">{sensorMsg}</span>}
+          </div>
         </div>
       </div>
     </div>

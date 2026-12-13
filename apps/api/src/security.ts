@@ -97,6 +97,10 @@ export async function checkCredential(env: Env, pointId: string, code: string): 
   return { orderId: c.order_id };
 }
 
+/** Undo a use when the door couldn't be opened for it (e.g. the order isn't in a compartment yet). */
+export const releaseCredential = (env: Env, orderId: string) =>
+  env.DB.prepare(`UPDATE pickup_credentials SET used_at = NULL WHERE order_id = ?`).bind(orderId).run();
+
 /** Single use: only the first caller wins. */
 export async function useCredential(env: Env, orderId: string) {
   const r = await env.DB.prepare(`UPDATE pickup_credentials SET used_at = datetime('now') WHERE order_id = ? AND used_at IS NULL`).bind(orderId).run();

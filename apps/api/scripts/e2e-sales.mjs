@@ -75,6 +75,8 @@ if (admin) {
   const open = await scan({ pointId: P, code: qr }, admin);
   ok(open.data.open === true && open.data.items.length === 3, "valid QR opens the door and lists what to take", JSON.stringify(open.data));
   ok((await scan({ pointId: P, code: qr }, admin)).data.reason === "already_collected", "same QR can't open the door twice");
+  // Collection is confirmed by the compartment's door-closed event, not by the scan.
+  await call("POST", "/locker/events", { pointId: P, type: "door_closed", compartmentId: open.data.compartmentId }, admin);
   mine = (await call("GET", "/orders", null, cust)).data.find((o) => o.id === ord.data.id);
   ok(mine.status === "picked_up" && !!mine.picked_up_at, "order marked collected");
 } else console.log("· skipped admin scan checks (set ADMIN_ID to an ADMIN_TG_IDS value)");

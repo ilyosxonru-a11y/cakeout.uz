@@ -55,6 +55,7 @@ ok(mine.refunded_amount === 18000 && mine.items.find((i) => i.variant === "porti
 
 // 2. Door gives only what's left; refund after pickup doesn't restock
 const open = await scan(o1.qr);
+await call("POST", "/locker/events", { pointId: P, type: "door_closed", compartmentId: open.data.compartmentId }, admin); // customer took it
 ok(open.data.open && open.data.items.find((i) => i.variant === "portion").qty === 1, "door opens and lists 1 portion (not 2)", JSON.stringify(open.data));
 const c0 = await stock("choco-cookie", "kg");
 const r2 = await refund(o1.id, { lines: [{ productId: "choco-cookie", variant: "kg", qty: 2 }], reason: "Kam tortilgan", restock: true });

@@ -11,7 +11,7 @@ import { SignIn } from "@/components/Telegram";
 import type { Key } from "@/lib/i18n";
 
 type Me = { user: { tg_id: number; first_name: string; last_name: string | null; username: string | null; phone: string | null; lang: string; role: string };
-  supplier: { name: string } | null; staffOf: { name: string } | null; owner: { points: number } | null; superAdmin?: boolean };
+  supplier: { name: string } | null; staffOf: { name: string } | null; owner: { points: number } | null; superAdmin?: boolean; roles?: { role: string; point_id: string | null }[] };
 
 export default function ProfilePage() {
   const { t, user, signOut, showToast } = useStore();
@@ -70,6 +70,7 @@ export default function ProfilePage() {
         <Link href="/orders/" className="mp-point"><Icon name="ticket" size={18} /><span style={{ flex: 1 }}>{t("my_orders")}</span><Icon name="arrow" size={16} /></Link>
         {(me?.supplier || me?.staffOf) && <Link href="/partner/" className="mp-point"><Icon name="chef" size={18} /><span style={{ flex: 1 }}>{t("pa_title")}</span><Icon name="arrow" size={16} /></Link>}
         {me?.owner && <Link href="/owner/" className="mp-point"><Icon name="locker" size={18} /><span style={{ flex: 1 }}>{t("ow_title")}</span><Icon name="arrow" size={16} /></Link>}
+        {(me?.user.role === "admin" || (me?.roles ?? []).some((r) => r.role === "locker_operator")) && <Link href="/operator/" className="mp-point"><Icon name="locker" size={18} /><span style={{ flex: 1 }}>{t("op_title")}</span><Icon name="arrow" size={16} /></Link>}
         {me?.user.role === "admin" && <Link href="/admin/" className="mp-point"><Icon name="shield" size={18} /><span style={{ flex: 1 }}>{t("adm_title")}</span><Icon name="arrow" size={16} /></Link>}
       </div>
       <button className="btn ghost" onClick={signOut}>{t("tg_signout")}</button>

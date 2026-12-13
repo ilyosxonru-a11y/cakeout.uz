@@ -82,3 +82,19 @@ Payments: one `payments` row per successful charge (unique provider + reference)
 `payment_events` (deduplicated), so repeated callbacks are visible and harmless. Audit: every write under `/admin`,
 `/provider` and `/owner` is logged automatically by middleware with sensitive fields masked; door openings are logged
 where they happen.
+
+## ADR-007 — Smart locker protocol (simulated until hardware is chosen) (13 Dec 2026)
+
+**Decision.** Readers talk HTTPS to the API with their own device id + key (ADR in Phase 3a):
+`POST /locker/scan` (QR/PIN) → the server opens *the order's compartment* by queuing an `open` command;
+the reader polls `GET /locker/commands` and acknowledges each (`POST /locker/commands/:id/ack`, `ok:false` = didn't
+open → alert); commands expire after 60 s so a late poll never opens a door. The reader reports `door_opened`,
+`door_closed`, `temperature`, `heartbeat`, `lock_fault` to `POST /locker/events`. **Collection is confirmed only by
+the door-closed event** after the pickup opening (or an operator override with a reason, audited); a scan alone
+never marks an order collected. Loading works the same way: staff reserve a compartment, the door-closed event makes
+the order ready and messages the customer. Alerts (admins + that fridge's operators, once per incident): temperature
+outside the fridge's range, reader silent for 10 min, door opened for pickup but not confirmed within 5 min, lock
+faults, failed opens. Refrigeration itself never depends on the internet — the server only monitors.
+
+**Revisit when** the controller is chosen: if it can't poll HTTPS (e.g. MQTT-only), add a bridge or a Durable Object
+per fridge holding a WebSocket; the commands/events tables stay the same.

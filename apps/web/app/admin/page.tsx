@@ -41,7 +41,10 @@ export default function AdminPage() {
     <div className="container">
       <div className="page-head" style={{ marginBottom: 20, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <h1>{t("adm_title")}</h1>
-        <Link href="/locker/" className="btn ghost small"><Icon name="locker" size={16} /> {t("lk_title")}</Link>
+        <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Link href="/operator/" className="btn ghost small"><Icon name="locker" size={16} /> {t("op_title")}</Link>
+          <Link href="/locker/" className="btn ghost small"><Icon name="ticket" size={16} /> {t("lk_title")}</Link>
+        </span>
       </div>
       {!apiEnabled ? (
         <div className="notice">{t("api_off")}</div>

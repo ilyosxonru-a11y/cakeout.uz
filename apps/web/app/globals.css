@@ -869,3 +869,23 @@ a.add.off { opacity: .4; pointer-events: none; }
 .fn-cards span { font-size: .78rem; color: var(--muted); }
 .fn-cards b { font-size: 1.05rem; }
 .fn-cards em { font-style: normal; font-size: .78rem; color: var(--muted); }
+
+.lk-sensors { display: grid; gap: 6px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: var(--radius-sm); }
+.lk-done { background: var(--pist-soft); color: var(--pist); }
+
+/* ── Operator ── */
+.operator .chips { margin-bottom: 14px; }
+.op-health div.bad { border-color: var(--rasp); background: var(--rasp-soft); }
+.op-loading { display: grid; gap: 6px; padding: 12px 14px; border: 2px solid var(--pist); border-radius: var(--radius-sm); background: var(--pist-soft); margin: 10px 0; }
+.op-loading .btn { justify-self: start; }
+.op-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.op-cell { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px; display: grid; gap: 3px; background: var(--paper); font-size: .86rem; }
+.op-cell b { font-size: 1rem; }
+.op-cell.st-loaded { background: #eef6ef; border-color: #bcd8c1; }
+.op-cell.st-reserved { background: var(--honey-soft); border-color: #ecd3a5; }
+.op-cell.st-out_of_service { opacity: .55; background: var(--sand); }
+.op-cell.opened, .op-cell.door-open { border-color: var(--rasp); box-shadow: 0 0 0 2px var(--rasp-soft); }
+.op-cell .link-btn { justify-self: start; font-size: .78rem; }
+.op-actions { display: grid; gap: 4px; }
+.op-actions input { font-size: .8rem; padding: 4px 6px; }
+.lk-items { display: grid; gap: 4px; } .lk-items .btn { justify-self: start; }

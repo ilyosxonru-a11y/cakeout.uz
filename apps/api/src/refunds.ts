@@ -9,6 +9,7 @@ import { splitPart, type Fees } from "./money";
 import { putBackStock, type Variant } from "./sales";
 import { esc, fmtSum, sendMessage } from "./telegram";
 import { applyRefundToPayment } from "./payments";
+import { cancelAssignment } from "./locker";
 
 type L10n = { uz?: string; ru?: string; en?: string };
 export type RefundLine = { productId: string; variant: Variant; qty: number };
@@ -109,6 +110,7 @@ export async function refundOrder(env: Env, orderId: string, req: RefundRequest,
   stmts.push(env.DB.prepare(`UPDATE orders SET refunded_amount = refunded_amount + ?, status = ?, updated_at = datetime('now') WHERE id = ?`).bind(amount, status, orderId));
   await env.DB.batch(stmts);
   await applyRefundToPayment(env, orderId, amount, refundId);
+  if (status === "refunded") await cancelAssignment(env, orderId);
 
   // Unpicked items that came from the fridge go back on sale.
   if (restock) for (const p of picked) if (p.item.reserved) await putBackStock(env, o.point_id, p.item.product_id, p.item.variant, p.qty);

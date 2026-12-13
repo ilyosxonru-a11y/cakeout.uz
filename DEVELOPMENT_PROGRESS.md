@@ -3,12 +3,13 @@
 Follows the master development instruction (phases 1–11). Updated at the end of every phase.
 
 ## Current phase
-**Phase 6 done.** **Next: Phase 7 — smart locker (simulated)**: lockers → compartments, order-to-compartment assignment, operator loading workflow, door open/close + sensor events, collection confirmed by door events (not by the scan alone), temperature readings and alerts, offline detection, operator override. Real hardware stays blocked on controller/lock/sensor specs.
+**Phase 7 done.** **Next: Phase 8 — notifications and administration**: remaining Telegram events (supplier accepted, pickup reminder before the code expires), admin views for customers, orders, payments and audit log, supplier settlement view; check every role's permissions.
 
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
+| 7 — Smart locker (simulated) | Migration 0014: `compartments` (one per cell, created for every fridge and kept in sync with capacity), `locker_assignments`, `locker_commands` (open with ack, 60 s expiry), `locker_events`, fridge temperature range + health columns; loading workflow (reserve → door closed → order ready + customer message with compartment and PIN); scan opens the order's compartment, collection only on door-closed (code used first, given back if it can't open); demo auto-loads unloaded orders; alerts (temperature, offline 10 min, unconfirmed door 5 min, lock fault, failed open) to admins + that fridge's operators, once per incident; operator override with reason; admin emergency open with reason; out-of-service compartments; full refund cancels the assignment and asks staff to empty it; operator page `/operator/`; simulator gets close-door + temperature + heartbeat; ADR-007 | see git log (`Phase 7: smart locker`) |
 | 6 — Payments | `providers.ts`: simulated (demo) / Telegram Payments (per-method token) / direct Click-Payme-Uzum listed as "needs merchant docs" (no invented APIs); `GET /payments/methods`; checkout refuses methods nobody can pay with (`payment_method_unavailable`); 30-minute hold returned to the customer + countdown on the pay page; late payments refused (`hold_expired`, order cancelled, stock back); Telegram pre-check declined after the hold; hourly cron releases expired holds; simulated declines logged (`failed`) with retry; finance report `GET /admin/finance` (payments, refunds, CakeOut commission, fridge-owner shares, supplier payables, still owed) + admin Finance section with CSV | see git log (`Phase 6: payments`) |
 | 5 — Accounts & supplier management | `PUT /me` (phone, bot language); profile page `/profile/` (roles, shortcuts, sign out) + menu link; partner app staff mode (Orders/Fridge/Help only, no money, no warning-level edits), join by `/partner/?staff=<code>` or bot link; owner Account tab: Team (invite link, staff list, remove) + Documents (upload, status, open); admin: People & access (admins, locker operators, couriers) + supplier document review; staff overview hides money | see git log (`Phase 5: accounts and supplier management`) |
 | 4 — Frontend on real data | Live mode never shows the bundled sample catalog: loading skeleton, honest error + "Try again" (home, catalog, product, cart, points, supplier); catalog/stock responses validated before use; new supplier profile page `/supplier/?id=` linked from product pages and cards | see git log (`Phase 4: frontend on real data`) |
@@ -44,10 +45,20 @@ Follows the master development instruction (phases 1–11). Updated at the end o
   `apps/web/components/AdminFinance.tsx`; changed `apps/api/src/{index,bot}.ts`, `apps/api/scripts/run-e2e.mjs`,
   `apps/web/{app/pay/page.tsx,app/cart/page.tsx,app/admin/page.tsx,lib/api.ts,lib/i18n.ts,app/globals.css}`.
 
+- Phase 7: added `apps/api/migrations/0014_lockers.sql`, `apps/api/src/locker.ts`, `apps/api/scripts/e2e-locker.mjs`, `apps/web/app/operator/page.tsx`;
+  changed `apps/api/src/{index,security,refunds}.ts`, `apps/api/scripts/{e2e-sales,e2e-refunds,run-e2e}.mjs`,
+  `apps/web/{app/locker/page.tsx,app/admin/page.tsx,app/profile/page.tsx,lib/i18n.ts,app/globals.css}`, `docs/ARCHITECTURE_DECISIONS.md`.
+
 ## Environments created in Phase 2 (Cloudflare, free tier)
 - D1 `cakeout-staging` (EEUR), Worker `cakeout-api-staging` (own random secrets, `TG_DRY_RUN=1`, `DEMO_PAYMENTS=1`),
   Worker `cakeout-staging` (static website). Production untouched (API not redeployed in Phase 2).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
+
+## Tests (end of Phase 7)
+- `npm run check`: 0 lint errors / 46 warnings, 36 unit tests; `npm run test:e2e`: 14 suites / 371 checks (new `e2e-locker`: 38; sales and refunds now close the door to complete pickup).
+- Browser (local): operator loads an order into A01 → door closed → customer notified; simulator PIN opens A01 → close door → collected.
+- Staging (migration 0014): 24 compartments at Chilonzor; load → loaded → scan opens A01, order still "ready" → door closed → picked up.
+- Production NOT changed.
 
 ## Tests (end of Phase 6)
 - `npm run check`: 0 lint errors / 46 warnings, 36 unit tests (new providers tests); `npm run test:e2e`: 13 suites / 333 checks (new `e2e-payments`: 15).
@@ -92,7 +103,7 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 2. ~~Pickup code in plain text; QR without expiry~~ — fixed in 3a (old live test orders get new codes automatically).
 3. ~~One shared `LOCKER_KEY`~~ — fixed in 3a (per-device keys; admin UI for them comes with the Phase 7 locker dashboard — API only for now).
 4. ~~No idempotency key on order creation~~ — fixed in 3a.
-8. Door opening still marks the order collected immediately; door/collection events come in Phase 7.
+8. ~~Door opening marks the order collected immediately~~ — fixed in Phase 7 (door-closed event or audited override).
 5. ~~No staging environment; no CI test run; no linter~~ — fixed in Phase 2 (CI runs once the branch is pushed to GitHub).
 6. Sessions not revocable — low/medium.
 7. Stale Phase 0 files (`README.md`, `.env.example`, `Dockerfile`, `docker-compose.yml`, `Caddyfile`, `apps/miniapp/`) — low.
@@ -103,9 +114,8 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Phase 7 on branch `claude/phase-7-lockers` (from `claude/phase-6-payments`): migration 0014 — `compartments`
-(per fridge, size, temp profile, state), `locker_assignments` (order ↔ compartment), `locker_commands` (open/lock with
-ack), `locker_events` (door_opened/closed, temperature, heartbeat), temperature limits per fridge; operator loading
-screen; scan opens the order's compartment and the order becomes collected only after the door-closed event (with a
-timeout fallback); temperature + offline alerts to admins/operators; emergency open by admin with reason (audited).
-Simulator page extended to send door/temperature events. Ask the owner before merging to `main` / deploying production.
+Phase 8 on branch `claude/phase-8-admin` (from `claude/phase-7-lockers`): notifications — supplier accepted
+(customer), pickup reminder 12 h before the code expires (cron), refund already sent; admin pages — customers list,
+orders list with filters + order detail (lines, payments, locker, audit), payments list, audit log viewer, door
+readers (add/list/switch off, key shown once); partner "Settlements" (monthly payable, commission, paid out);
+permissions review for every role. Ask the owner before merging to `main` / deploying production.
