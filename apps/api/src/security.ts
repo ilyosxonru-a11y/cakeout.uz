@@ -36,6 +36,7 @@ export const pruneRateLimits = (env: Env) => env.DB.prepare(`DELETE FROM rate_li
 export const PICKUP_TTL_HOURS = 72;
 export const SCAN_FAIL_LIMIT = 10; // wrong codes per fridge per window before the reader is locked out
 export const SCAN_FAIL_WINDOW = 300;
+export const SCAN_FAIL_DAY_LIMIT = 40; // wrong codes per fridge per day before the reader stops until tomorrow
 
 async function derive(env: Env, orderId: string, version: number) {
   const qr = (await hmacHex(pepper(env), `pickup-qr:${orderId}:${version}`)).slice(0, 32); // 128-bit token

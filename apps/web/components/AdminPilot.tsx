@@ -11,7 +11,7 @@ import { useStore } from "@/lib/store";
 import { Icon } from "./Icon";
 import type { Key } from "@/lib/i18n";
 
-type Status = { demoCatalog: boolean; realPoints: number; realPointsOwned: number; realSuppliers: number; realProducts: number; realStock: number; paidOrders: number };
+type Status = { demoCatalog: boolean; demoPayments?: boolean; realPoints: number; realPointsOwned: number; realSuppliers: number; realProducts: number; realStock: number; paidOrders: number };
 type APoint = { id: string; name: L10n; address: L10n | null; region_id: string; kind: "locker" | "kiosk"; lat: number; lng: number; hours: string; cells: number; active: number; is_demo: number; owner_name: string | null };
 type Form = { id?: string; nameUz: string; nameRu: string; nameEn: string; addrUz: string; addrRu: string; region: string; kind: "locker" | "kiosk"; lat: string; lng: string; hours: string; cells: string; active: boolean };
 
@@ -47,6 +47,8 @@ export function AdminPilot() {
     { ok: st.realProducts > 0, label: "pl_c_products", n: st.realProducts },
     { ok: st.realStock > 0, label: "pl_c_stock", n: st.realStock },
     { ok: !st.demoCatalog, label: "pl_c_demo" },
+    // Demo payments approve orders for free: must be off (real merchant tokens set) before real customers.
+    { ok: !st.demoPayments, label: "pl_c_payments" },
   ];
   const real = pts.filter((p) => !p.is_demo);
   const demo = pts.filter((p) => p.is_demo);

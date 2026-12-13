@@ -217,7 +217,16 @@ export async function lockerWatch(env: Env) {
     await env.DB.prepare(`UPDATE locker_assignments SET close_alerted = 1 WHERE order_id = ?`).bind(a.order_id).run();
     await alertOps(env, a.point_id, `🚪 ${a.compartment_id} (#${a.order_id}): eshik yopilmadi yoki tasdiqlanmadi / дверь не закрыта или не подтверждена`);
   }
-  return { offline: offline.length, openDoors: open.length, reminders: await remindPickups(env) };
+  // Codes expired while the order is still in the fridge.
+  const { results: stale } = await env.DB.prepare(
+    `SELECT a.order_id, a.point_id, a.compartment_id FROM locker_assignments a JOIN pickup_credentials pc ON pc.order_id = a.order_id
+     WHERE a.status = 'loaded' AND a.uncollected_alerted = 0 AND pc.used_at IS NULL AND pc.expires_at <= datetime('now')`,
+  ).all<{ order_id: string; point_id: string; compartment_id: string }>();
+  for (const a of stale) {
+    await env.DB.prepare(`UPDATE locker_assignments SET uncollected_alerted = 1 WHERE order_id = ?`).bind(a.order_id).run();
+    await alertOps(env, a.point_id, `⌛ ${a.compartment_id} (#${a.order_id}): olinmadi, kod muddati tugadi — mijozga qo'ng'iroq qiling, kodni yangilang yoki qaytaring / не забрали, код истёк — позвоните, перевыпустите код или оформите возврат`);
+  }
+  return { offline: offline.length, openDoors: open.length, reminders: await remindPickups(env), uncollected: stale.length };
 }
 
 export const REMIND_HOURS = 12;

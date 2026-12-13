@@ -42,6 +42,9 @@ const num = (v: unknown, max: number) => typeof v === "number" && Number.isFinit
 export function validateSubmission(p: Partial<Submission>): string | null {
   if (!CATEGORIES.includes(p.category ?? "")) return "bad_category";
   if ((p.name?.uz ?? "").trim().length < 2) return "name_uz_required";
+  // Upper limits keep the catalog, bot messages and the database sane.
+  const tooLong = (o: L | undefined, max: number) => Object.values(o ?? {}).some((v) => typeof v === "string" && v.length > max);
+  if (tooLong(p.name, 120) || tooLong(p.description, 2000) || tooLong(p.composition?.ingredients, 1500) || (p.weight ?? "").length > 40) return "text_too_long";
   if ((p.description?.uz ?? "").trim().length < 10) return "description_required";
   if (!Number.isInteger(p.price) || (p.price as number) <= 0 || (p.price as number) > 50_000_000) return "bad_price";
   if (!Array.isArray(p.photos) || p.photos.length < 1) return "photo_required";

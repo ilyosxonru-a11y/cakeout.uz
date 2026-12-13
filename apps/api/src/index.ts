@@ -14,11 +14,11 @@ import { cleanLimits, levelOf, limitFor, lowStockList } from "./lowstock";
 import { checkoutUrl, holdExpired, holdExpiresAt, methodStatus, providerFor, type Method } from "./providers";
 import { paymentEvent } from "./payments";
 import { financeReport, period } from "./finance";
-import { ackCommand, confirmCollected, emergencyOpen, ensureCompartments, EVENT_TYPES, handleEvent, lockerWatch, openForPickup, pendingCommands, startLoading, type EventType } from "./locker";
+import { ackCommand, alertOps, confirmCollected, emergencyOpen, ensureCompartments, EVENT_TYPES, handleEvent, lockerWatch, openForPickup, pendingCommands, startLoading, type EventType } from "./locker";
 import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
 import { cancelOrder, needsStock, openableStatuses, putBackStock, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
-import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, releaseCredential, issueCredential, pruneRateLimits, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
+import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, releaseCredential, issueCredential, pruneRateLimits, SCAN_FAIL_DAY_LIMIT, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
 import { esc, sendMessage, tg } from "./telegram";
 import { audit, auditWrites } from "./audit";
 import { claimStaff } from "./staff";
@@ -28,11 +28,20 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 app.use("*", async (c, next) =>
   cors({
-    origin: (o) => (o === c.env.SITE_ORIGIN || /^http:\/\/localhost(:\d+)?$/.test(o) ? o : c.env.SITE_ORIGIN),
+    // localhost only in local development (TG_DRY_RUN=1); production and staging accept their own site only.
+    origin: (o) => (o === c.env.SITE_ORIGIN || (c.env.TG_DRY_RUN === "1" && /^http:\/\/localhost(:\d+)?$/.test(o)) ? o : c.env.SITE_ORIGIN),
     allowHeaders: ["content-type", "authorization", "idempotency-key"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   })(c, next),
 );
+
+// Security headers on every API response: never sniff content types, never leak the referrer, never be framed.
+app.use("*", async (c, next) => {
+  await next();
+  c.res.headers.set("x-content-type-options", "nosniff");
+  c.res.headers.set("referrer-policy", "no-referrer");
+  c.res.headers.set("x-frame-options", "DENY");
+});
 
 // Every write by admins, partners and fridge owners goes to the audit log (sensitive fields masked).
 app.use("/admin/*", auditWrites("admin"));
@@ -444,9 +453,16 @@ app.post("/locker/scan", async (c) => {
   }
   // Too many wrong codes at this fridge → lock the reader for a few minutes (stops PIN guessing).
   const failKey = `scan-fail:${pointId}`;
+  // …and a daily cap, so slow guessing over hours can't add up (6-digit PIN = 1 in 1 000 000 per try).
+  const dayKey = `scan-fail-day:${pointId}`;
   if (await blocked(c.env, failKey, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW)) return c.json({ open: false, reason: "too_many_attempts" });
+  if (await blocked(c.env, dayKey, SCAN_FAIL_DAY_LIMIT, 86400)) return c.json({ open: false, reason: "too_many_attempts_today" });
   const fail = async (reason: string, extra: Record<string, unknown> = {}) => {
     await hit(c.env, failKey, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW);
+    await hit(c.env, dayKey, SCAN_FAIL_DAY_LIMIT, 86400);
+    // The moment a lock-out starts, tell staff: someone may be guessing codes at this fridge.
+    if (await blocked(c.env, dayKey, SCAN_FAIL_DAY_LIMIT, 86400)) await alertOps(c.env, pointId, `🔒 ${pointId}: bugun juda ko'p noto'g'ri kod — o'quvchi ertagacha bloklandi / слишком много неверных кодов за день — считыватель заблокирован до завтра`);
+    else if (await blocked(c.env, failKey, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW)) await alertOps(c.env, pointId, `🔒 ${pointId}: ${SCAN_FAIL_LIMIT} ta noto'g'ri kod — o'quvchi 5 daqiqaga bloklandi / ${SCAN_FAIL_LIMIT} неверных кодов — блокировка на 5 минут`);
     return c.json({ open: false, reason, ...extra });
   };
   const chk = await checkCredential(c.env, pointId, code);

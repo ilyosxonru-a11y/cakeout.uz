@@ -30,7 +30,6 @@ export function newOrderId() {
   const b = crypto.getRandomValues(new Uint8Array(8));
   return [...b].map((x) => abc[x % abc.length]).join("");
 }
-export const newPickupCode = () => String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
 
 export const json = <T = unknown>(s: string | null | undefined, fallback: T): T => {
   if (!s) return fallback;

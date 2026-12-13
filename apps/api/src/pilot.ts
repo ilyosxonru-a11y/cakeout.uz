@@ -31,7 +31,7 @@ export async function pilotStatus(env: Env) {
        WHERE pt.is_demo = 0 AND s.is_demo = 0 AND st.qty > 0`),
     n(`SELECT COUNT(*) AS n FROM orders WHERE paid_at IS NOT NULL`),
   ]);
-  return { demoCatalog: await demoCatalogOn(env), realPoints, realPointsOwned, realSuppliers, realProducts, realStock, paidOrders };
+  return { demoCatalog: await demoCatalogOn(env), demoPayments: env.DEMO_PAYMENTS === "1", realPoints, realPointsOwned, realSuppliers, realProducts, realStock, paidOrders };
 }
 
 // Uzbekistan's rough bounding box: catches swapped or mistyped coordinates.
