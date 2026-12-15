@@ -48,8 +48,15 @@ app.use("/admin/*", auditWrites("admin"));
 app.use("/provider/*", auditWrites("supplier"));
 app.use("/owner/*", auditWrites("owner"));
 
-app.onError((err, c) => {
-  console.error(err);
+app.onError(async (err, c) => {
+  console.error(JSON.stringify({ level: "error", method: c.req.method, path: c.req.path, message: String(err?.message ?? err), stack: String(err?.stack ?? "").slice(0, 2000) }));
+  // Tell admins on Telegram — at most once every 10 minutes, so an outage doesn't flood them.
+  try {
+    if (await hit(c.env, "server-error-alert", 1, 600)) {
+      for (const id of (c.env.ADMIN_TG_IDS ?? "").split(",").map((s) => Number(s.trim())).filter(Boolean))
+        await sendMessage(c.env, id, `🚨 CakeOut API xato / ошибка: ${esc(c.req.method)} ${esc(c.req.path)}\n${esc(String(err?.message ?? err).slice(0, 300))}`);
+    }
+  } catch { /* never fail the error response because of the alert */ }
   return c.json({ error: "server_error" }, 500);
 });
 
@@ -116,6 +123,21 @@ async function upsertAndIssue(c: Context<{ Bindings: Env; Variables: Vars }>, u:
 }
 
 app.get("/health", (c) => c.json({ ok: true }));
+// Deep check for uptime monitoring: database reachable, schema up to date, environment.
+const EXPECTED_MIGRATIONS = 16; // bump with every new migration (checked by e2e-admin)
+app.get("/health/deep", async (c) => {
+  const started = Date.now();
+  try {
+    const m = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM d1_migrations`).first<{ n: number }>().catch(() => null);
+    const p = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM points WHERE active = 1`).first<{ n: number }>();
+    const migrations = m?.n ?? null;
+    const ok = !!p && (migrations === null || migrations >= EXPECTED_MIGRATIONS);
+    c.header("cache-control", "no-store");
+    return c.json({ ok, db: true, migrations, expectedMigrations: EXPECTED_MIGRATIONS, activePoints: p?.n ?? 0, demoPayments: c.env.DEMO_PAYMENTS === "1", ms: Date.now() - started }, ok ? 200 : 503);
+  } catch {
+    return c.json({ ok: false, db: false }, 503);
+  }
+});
 
 // ── Public catalog ──
 app.get("/catalog", async (c) => {

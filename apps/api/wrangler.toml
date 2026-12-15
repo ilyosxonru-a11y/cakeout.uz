@@ -24,6 +24,10 @@ DEMO_PAYMENTS = "1"
 #   ADMIN_TG_IDS           comma-separated Telegram user ids with admin rights
 #   LOCKER_KEY             shared key the refrigerator QR readers send (x-locker-key header)
 
+# Workers Logs: request logs + console output, searchable in the Cloudflare dashboard (free tier: 7 days).
+[observability]
+enabled = true
+
 [triggers]
 # Daily at 01:00 UTC (06:00 Tashkent): accrue monthly rent for rent contracts.
 crons = ["0 1 * * *", "30 * * * *"]  # daily rent rows; hourly freshness check
@@ -45,6 +49,9 @@ SITE_ORIGIN = "https://cakeout-staging.cakeout-api.workers.dev"
 BOT_USERNAME = "CakeOutUzBot"
 DEMO_PAYMENTS = "1"
 TG_DRY_RUN = "1"
+
+[env.staging.observability]
+enabled = true
 
 [env.staging.triggers]
 crons = ["0 1 * * *", "30 * * * *"]

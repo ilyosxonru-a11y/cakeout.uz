@@ -1,0 +1,38 @@
+name: Uptime
+
+# Every 15 minutes: the production API (deep health: database + migrations) and the website must answer.
+# A failed run makes GitHub email the repository owner. Optional Telegram alert: add repository secrets
+# ALERT_BOT_TOKEN and ALERT_CHAT_ID (e.g. the CakeOut bot token and an admin's chat id).
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ALERT_BOT_TOKEN: ${{ secrets.ALERT_BOT_TOKEN }}
+      ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
+    steps:
+      - name: API deep health
+        id: api
+        run: |
+          body=$(curl -sS --max-time 20 https://cakeout-api.cakeout-api.workers.dev/health/deep) || { echo "API unreachable"; exit 1; }
+          echo "$body"
+          echo "$body" | grep -q '"ok":true' || { echo "API not healthy"; exit 1; }
+      - name: Website
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 https://cakeout.uz/)
+          echo "cakeout.uz → $code"
+          [ "$code" = "200" ]
+      - name: Telegram alert
+        if: failure() && env.ALERT_BOT_TOKEN != ''
+        run: |
+          curl -sS --max-time 20 "https://api.telegram.org/bot${ALERT_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${ALERT_CHAT_ID}" \
+            --data-urlencode "text=🚨 CakeOut uptime check failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

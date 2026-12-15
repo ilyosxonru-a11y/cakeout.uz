@@ -3,12 +3,13 @@
 Follows the master development instruction (phases 1–11). Updated at the end of every phase.
 
 ## Current phase
-**Phase 9 done.** **Next: Phase 10 — production deployment preparation** (on Cloudflare per ADR-001: production deploy pipeline with approval, migration procedure, monitoring/error tracking, health checks, recovery runbook, api.cakeout.uz custom domain). No production deploy without the owner's explicit approval.
+**Phase 10 done.** **Next: Phase 11 — pilot launch preparation** (operational checklist, supplier onboarding, locker loading procedure, customer instructions, refund/cancellation policy text, emergency procedures, monitoring checklist, pilot metrics; list of what still needs people, equipment, credentials). Production is still on the 1 Dec code: releasing phases 2–10 needs the owner's explicit approval (`npm run release`).
 
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
+| 10 — Production deployment prep | `/health/deep` (database, migrations vs `EXPECTED_MIGRATIONS`, demo-payments flag; 503 when unhealthy); structured error logs + Telegram alert to admins (max 1 per 10 min); Workers Logs on (prod + staging); `npm run release -- --confirm=<commit>` (main only, clean, up to date → all checks → DB restore point + previous API version logged → migrations → API → health → push main for the website; prints rollbacks); GitHub "Uptime" workflow every 15 min (email; optional Telegram); `docs/DEPLOYMENT.md` (environments, release, migrations, rollback, monitoring, recovery runbook, api.cakeout.uz options) | see git log (`Phase 10: production deployment preparation`) |
 | 9 — Security, testing & QA | `docs/SECURITY_REVIEW.md` (8 findings fixed: operator role checked first, CORS localhost dev-only, security headers, text limits, PIN daily cap 40 + staff alert on lockouts, uncollected-order alert (migration 0016), dev dependency `ws` → Wrangler 4.173.1, dead code; critical launch items: demo payments off, real reader keys — demo-payments item added to the admin readiness checklist); `e2e-qa` (last-item race, supplier and customer isolation, uncollected, CORS/headers, limits, daily cap); `docs/TESTING.md` maps every scenario from the brief to its test; backup drill on staging (Time Travel restore + export/import) → `docs/BACKUP.md` | see git log (`Phase 9: security, testing and QA`) |
 | 8 — Notifications & administration | Customer notices: supplier accepted; everything prepared ("on its way to the fridge"); **"ready" now means loaded into the fridge** (set by loading, with compartment + PIN) — suppliers marking ready no longer tell customers to come; pickup reminder once when <12 h are left on the code (migration 0015, Tashkent time). Admin: orders list (search, status/fridge filters) with detail (items, payments + events, locker timeline, audit), customers list (orders, spend), door readers (add with key shown once, list, disable), audit log viewer. Operator routes check the role before reading the request. Partner settlements: existing monthly table (sales, commission, net, paid out) + "still owed" on the overview | see git log (`Phase 8: notifications and administration`) |
 | 7 — Smart locker (simulated) | Migration 0014: `compartments` (one per cell, created for every fridge and kept in sync with capacity), `locker_assignments`, `locker_commands` (open with ack, 60 s expiry), `locker_events`, fridge temperature range + health columns; loading workflow (reserve → door closed → order ready + customer message with compartment and PIN); scan opens the order's compartment, collection only on door-closed (code used first, given back if it can't open); demo auto-loads unloaded orders; alerts (temperature, offline 10 min, unconfirmed door 5 min, lock fault, failed open) to admins + that fridge's operators, once per incident; operator override with reason; admin emergency open with reason; out-of-service compartments; full refund cancels the assignment and asks staff to empty it; operator page `/operator/`; simulator gets close-door + temperature + heartbeat; ADR-007 | see git log (`Phase 7: smart locker`) |
@@ -58,10 +59,19 @@ Follows the master development instruction (phases 1–11). Updated at the end o
   changed `apps/api/src/{index,security,locker,review,pilot,env}.ts`, `apps/api/package-lock.json`, `apps/api/scripts/run-e2e.mjs`,
   `apps/web/{components/AdminPilot.tsx,lib/i18n.ts}`, `.gitignore`.
 
+- Phase 10: added `scripts/release.mjs`, `.github/workflows/uptime.yml`, `docs/DEPLOYMENT.md`; changed `apps/api/src/index.ts`,
+  `apps/api/wrangler.toml` (observability), `apps/api/scripts/e2e-admin.mjs`, `package.json` (release), `.gitignore`.
+
 ## Environments created in Phase 2 (Cloudflare, free tier)
 - D1 `cakeout-staging` (EEUR), Worker `cakeout-api-staging` (own random secrets, `TG_DRY_RUN=1`, `DEMO_PAYMENTS=1`),
   Worker `cakeout-staging` (static website). Production untouched (API not redeployed in Phase 2).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
+
+## Tests (end of Phase 10)
+- `npm run check` (0 errors / 46 warnings, 36 unit), `npm run test:e2e` (16 suites, incl. deep health matching the 16 migration files).
+- Staging `/health/deep`: ok, db true, 16/16 migrations. Release script: refuses without the exact commit (checked); full run NOT executed (needs approval).
+- Not exercised: the error-alert path (no safe way to force a server error on staging) and the uptime workflow (runs only from `main`).
+- Production NOT changed.
 
 ## Tests (end of Phase 9)
 - `npm run check`: 0 lint errors / 46 warnings, 36 unit tests; `npm run test:e2e`: 16 suites / 403 checks (new `e2e-qa`: 17); `npm audit`: 0 vulnerabilities (root, API, web).
@@ -133,8 +143,8 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Phase 10 on branch `claude/phase-10-deploy` (from `claude/phase-9-qa`): `docs/DEPLOYMENT.md` runbook (release
-order: migrations → API → website, rollback per step), `scripts/release.mjs` (checks + confirms + migrates + deploys
-production only with an explicit flag), Cloudflare Workers logs/observability on, `/health` extended (DB check),
-uptime check (cron + alert), `api.cakeout.uz` custom domain plan (needs the owner's DNS change at Eskiz). Then ask the
-owner to approve merging phases 2–9 into `main` and the production release.
+Phase 11 on branch `claude/phase-11-pilot` (from `claude/phase-10-deploy`): `docs/PILOT.md` — operational checklist,
+supplier onboarding steps, locker loading procedure, customer pickup instructions, refund & cancellation rules as
+implemented, emergency procedures, daily monitoring checklist, pilot success metrics (+ an admin "Pilot metrics"
+view if useful), and the list of what still needs people / hardware / credentials. Then the final summary and the
+owner's go/no-go on merging to `main` + `npm run release`.

@@ -65,5 +65,10 @@ ok(det.locker?.status === "loaded" && det.locker.label === ld.label, "order deta
 const cs = (await call("GET", "/admin/customers?q=8501", null, admin)).data;
 ok(cs.length === 1 && cs[0].orders >= 1 && cs[0].spent >= 48000, "customer list shows orders and spend", JSON.stringify(cs[0]));
 
+// 4. Deep health check (uptime monitoring)
+const files = (await import("node:fs")).readdirSync(new URL("../migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).length;
+const hd = await call("GET", "/health/deep");
+ok(hd.status === 200 && hd.data.db === true && hd.data.migrations === files && hd.data.expectedMigrations === files, `deep health: database reachable, all ${files} migrations applied, constant in sync`, JSON.stringify(hd.data));
+
 console.log(failed ? `\n${failed} FAILED` : "\nAll admin checks passed");
 process.exit(failed ? 1 : 0);

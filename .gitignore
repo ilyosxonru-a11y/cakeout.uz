@@ -16,3 +16,4 @@ docs/*.zip
 .env.*.local
 apps/api/.staging.local
 backups/
+.release-log.jsonl
