@@ -5,7 +5,7 @@
 //   4. Compare every old table, row by row and column by column, then ask both APIs the same questions.
 // Local only: never touches staging or production. Usage: npm run test:upgrade [-- <git ref>]
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -123,7 +123,12 @@ try {
   ok(missing === 0, "every existing fridge got its compartments", String(missing));
 
   // ── 4b. The new version answers the same questions the same way ──
-  await start(api, ["--persist-to", state]);
+  // The new version runs from its own copy with the SAME secrets as the old one, as in a real release.
+  const newApi = join(tmp, "new-api");
+  for (const f of ["src", "migrations", "wrangler.toml", "package.json", "tsconfig.json"]) cpSync(join(api, f), join(newApi, f), { recursive: true });
+  symlinkSync(join(api, "node_modules"), join(newApi, "node_modules"));
+  copyFileSync(join(oldApi, ".dev.vars"), join(newApi, ".dev.vars"));
+  await start(newApi, ["--persist-to", state]);
   const after = await ask();
   for (const k of ["balances", "report", "settings"]) ok(same(before[k], after[k]), `admin ${k} identical before and after`, `${JSON.stringify(before[k]).slice(0, 200)} → ${JSON.stringify(after[k]).slice(0, 200)}`);
   const diff = Object.keys(before).filter((k) => k.includes("/") && before[k].status === 200 && !same(before[k], after[k]));
