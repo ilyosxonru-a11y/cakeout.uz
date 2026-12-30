@@ -22,7 +22,9 @@ const state = join(oldApi, ".wrangler/state");
 const wrangler = join(api, "node_modules/.bin/wrangler");
 const env = { ...process.env, CI: "1", API: BASE };
 let failed = 0;
-const ok = (cond, msg, extra = "") => { console.log(`${cond ? "✓" : "✗"} ${msg}${cond ? "" : `  ${extra}`}`); if (!cond) failed++; };
+// On GitHub, show the reason on the run's page (not only inside the log).
+const annotate = (m) => { if (process.env.GITHUB_ACTIONS) console.log(`::error title=Upgrade test::${String(m).replace(/\r?\n/g, " ").slice(0, 900)}`); };
+const ok = (cond, msg, extra = "") => { console.log(`${cond ? "✓" : "✗"} ${msg}${cond ? "" : `  ${extra}`}`); if (!cond) { failed++; annotate(`${msg} ${extra}`); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let server = null;
@@ -56,7 +58,7 @@ try {
   // ── 1 + 2. The old version, with old data ──
   console.log(`Old version: ${ref} (${execFileSync("git", ["rev-parse", "--short", ref], { cwd: repo, encoding: "utf8" }).trim()})`);
   const tar = execFileSync("git", ["archive", ref, "apps/api"], { cwd: repo, maxBuffer: 1 << 28 });
-  execFileSync("tar", ["-x", "-C", tmp], { input: tar });
+  execFileSync("tar", ["-x", "-f", "-", "-C", tmp], { input: tar });
   symlinkSync(join(api, "node_modules"), join(oldApi, "node_modules"));
   copyFileSync(join(oldApi, ".dev.vars.example"), join(oldApi, ".dev.vars"));
   const oldMigrations = readdirSync(join(oldApi, "migrations")).filter((f) => f.endsWith(".sql")).length;
@@ -143,6 +145,7 @@ try {
 } catch (e) {
   failed++;
   console.error("✗ upgrade test crashed:", e);
+  annotate(`crashed: ${e?.stack ?? e} ${e?.stderr ?? ""}`);
 } finally {
   await stop();
   rmSync(tmp, { recursive: true, force: true });
