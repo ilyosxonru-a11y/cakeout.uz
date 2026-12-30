@@ -14,8 +14,6 @@ import { QrTicket } from "@/components/QrTicket";
 import { fmtWeight } from "@/lib/sale";
 
 const BOT = `https://t.me/${TG.bot.username}?start=pay_`;
-/** Until real merchant accounts are connected, unpaid orders are paid on our demo pay page. */
-const DEMO_PAY = !TG.payments.live;
 
 export default function OrdersPage() {
   const { t, l, lang, user } = useStore();
@@ -66,10 +64,10 @@ export default function OrdersPage() {
                 {(o.refunded_amount ?? 0) > 0 && <div className="refund-note">↩️ {t("rf_customer", { a: formatPrice(o.refunded_amount!, lang) })}</div>}
                 <div className="order-foot">
                   <b>{formatPrice(o.total, lang)}</b>
-                  {o.status === "awaiting_payment" && (o.pay_method && DEMO_PAY ? (
+                  {o.status === "awaiting_payment" && (o.pay?.demo ? (
                     <Link href={`/pay/?order=${o.id}&method=${o.pay_method}`} className="btn small">{t("pay_now")}</Link>
                   ) : (
-                    <a href={BOT + o.id} className="btn tg small" onClick={(e) => { e.preventDefault(); openTelegram(BOT + o.id); }}>
+                    <a href={o.pay?.payUrl ?? BOT + o.id} className="btn tg small" onClick={(e) => { e.preventDefault(); openTelegram(o.pay?.payUrl ?? BOT + o.id); }}>
                       <TelegramLogo size={16} /> {t("pay_again")}
                     </a>
                   ))}

@@ -97,6 +97,9 @@ export const products: Product[] = [
   { id: "eclairs", photo: "1616534900667-d1e0ec646975", supplier: "cookie-lab", category: "desserts", name: { uz: "Ekler (4 dona)", ru: "Эклеры (4 шт)", en: "Éclairs (4 pcs)" }, description: { uz: "Vanil va shokolad kremi bilan.", ru: "С ванильным и шоколадным кремом.", en: "With vanilla and chocolate cream." }, price: 48000, weight: "4 × 70 g", preorder: false, emoji: "🥐", hue: 20 },
 ];
 
+/** True while the sample catalog is on screen (bundled data, or the live catalog with its samples not hidden yet). */
+export const catalogInfo = { samples: true };
+
 export const supplierById = (id: string) => suppliers.find((s) => s.id === id)!; // callers guard against unknown ids
 export const pointById = (id: string) => points.find((p) => p.id === id);
 export const productById = (id: string) => products.find((p) => p.id === id);

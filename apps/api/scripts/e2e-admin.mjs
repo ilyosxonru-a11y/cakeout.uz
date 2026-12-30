@@ -65,6 +65,31 @@ ok(det.locker?.status === "loaded" && det.locker.label === ld.label, "order deta
 const cs = (await call("GET", "/admin/customers?q=8501", null, admin)).data;
 ok(cs.length === 1 && cs[0].orders >= 1 && cs[0].spent >= 48000, "customer list shows orders and spend", JSON.stringify(cs[0]));
 
+// 5. Pilot metrics: known orders at one moment, compared before → after
+const met = async () => (await call("GET", "/admin/metrics", null, admin)).data;
+const m0 = await met();
+const c2 = await login(8551, "Pilot mijoz");
+const buy = async (pay) => {
+  const x = (await call("POST", "/orders", { pointId: "tsh-sergeli", payMethod: "click", items: [{ productId: "halva", variant: "kg", qty: 2 }] }, c2)).data;
+  if (pay) return { id: x.id, total: x.total, pin: (await call("POST", `/orders/${x.id}/demo-pay`, null, c2)).data.pin };
+  return x;
+};
+const b1 = await buy(true), b2 = await buy(true);
+await buy(false);
+const op1 = (await call("POST", "/locker/scan", { pointId: "tsh-sergeli", code: b1.pin }, admin)).data;
+await call("POST", "/locker/events", { pointId: "tsh-sergeli", type: "door_closed", compartmentId: op1.compartmentId }, admin);
+await call("POST", `/admin/orders/${b2.id}/refund`, { all: true, reason: "Pilot sinovi" }, admin);
+await call("POST", "/locker/events", { pointId: "tsh-sergeli", type: "temperature", value: 4 }, admin);
+await call("POST", "/locker/events", { pointId: "tsh-sergeli", type: "temperature", value: 12 }, admin);
+const m1 = await met();
+ok(m1.orders.created - m0.orders.created === 3 && m1.orders.paid - m0.orders.paid === 2, "metrics: 3 orders created, 2 paid", JSON.stringify([m0.orders, m1.orders]));
+ok(m1.orders.sales - m0.orders.sales === b1.total, "sales are net of refunds");
+ok(m1.customers.total - m0.customers.total === 1 && m1.customers.repeat - m0.customers.repeat === 1, "one new customer, who ordered again");
+ok(m1.pickup.collected - m0.pickup.collected === 1 && m1.pickup.minutesToPickup !== null, "one more collected, pickup time measured", JSON.stringify(m1.pickup));
+ok(m1.problems.refundedOrders - m0.problems.refundedOrders === 1 && m1.problems.temperatureOkRate < 100, "refunded order and out-of-range temperature are counted");
+const empty = (await call("GET", "/admin/metrics?from=2020-01-01&to=2020-01-02", null, admin)).data;
+ok(empty.orders.paid === 0 && empty.orders.paidRate === null && empty.pickup.collectedRate === null, "an empty period shows 'no data', not 0 % or 100 %");
+
 // 4. Deep health check (uptime monitoring)
 const files = (await import("node:fs")).readdirSync(new URL("../migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).length;
 const hd = await call("GET", "/health/deep");

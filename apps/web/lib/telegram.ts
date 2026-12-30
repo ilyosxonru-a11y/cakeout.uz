@@ -7,7 +7,6 @@ export const TG = {
   channel: { username: "", invite: "https://t.me/+1aYi7GnKnIFhNmU1", title: "CakeOut", live: true },
   group: { username: "", invite: "https://t.me/+bqhqeOG81WAwZmFl", title: "CakeOut — Chat", live: true },
   // Orders/payments need the Phase 1 backend (bot server + Click/Payme/Uzum via Telegram Payments).
-  payments: { live: false },
 };
 
 /** "@username" when public, otherwise the chat title. */

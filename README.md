@@ -6,6 +6,7 @@ Uzbekistan. One platform: website, Telegram Mini Apps (customer, partner, fridge
 - Live site: https://cakeout.uz · API: https://cakeout-api.cakeout-api.workers.dev
 - Project status and checklist: [docs/CakeOut-status.pdf](docs/CakeOut-status.pdf)
 - Technical audit: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md) · Decisions: [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md)
+- **Start here:** [docs/SYSTEM.md](docs/SYSTEM.md) (overview, all documents) · [docs/PILOT.md](docs/PILOT.md) (launch guide)
 - Rules for AI assistants: [AGENTS.md](AGENTS.md) · Roadmap progress: [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md)
 
 ## Layout

@@ -37,6 +37,8 @@ const left = (new Date(o1.data.holdExpiresAt.replace(" ", "T") + "Z") - Date.now
 ok(o1.status === 201 && o1.data.provider === "simulated" && left > 29 && left <= 30, "new order returns its provider and a 30-minute hold");
 ok(!!(await call("GET", "/orders", null, cust)).data.find((o) => o.id === o1.data.id).hold_expires_at, "My orders shows when the hold ends");
 
+ok((await call("GET", "/orders", null, cust)).data.find((o) => o.id === o1.data.id).pay?.payUrl === o1.data.payUrl, "My orders gets the pay link from the server (one switch for demo or real)");
+
 // 3. Declined, then retried
 ok((await call("POST", `/orders/${o1.data.id}/demo-fail`, null, cust)).data?.status === "awaiting_payment", "a declined payment leaves the order unpaid");
 ok((await call("POST", `/orders/${o1.data.id}/demo-pay`, null, cust)).status === 200, "retrying within the hold succeeds");

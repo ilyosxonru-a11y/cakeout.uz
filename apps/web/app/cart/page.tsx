@@ -12,11 +12,9 @@ import { Icon } from "@/components/Icon";
 import { CatalogGate } from "@/components/CatalogGate";
 import { SignIn, TelegramLogo } from "@/components/Telegram";
 import { api, apiEnabled, ApiError } from "@/lib/api";
-import { openTelegram, TG, tgUrl } from "@/lib/telegram";
+import { openTelegram } from "@/lib/telegram";
 
 const PAY = ["Click", "Payme", "Uzum"] as const;
-/** Live API without merchant accounts yet: checkout uses our demo pay page instead of Telegram. */
-const DEMO_PAY = apiEnabled && !TG.payments.live;
 
 export default function CartPage() {
   const { t, l, lang, cart, setQty, clear, pointId, user, showToast, stock, refreshStock, catalogStatus } = useStore();
@@ -24,10 +22,13 @@ export default function CartPage() {
   const [pay, setPay] = useState<(typeof PAY)[number]>("Click");
   // Live mode: which methods can actually be paid right now (no merchant account → not offered).
   const [usable, setUsable] = useState<Record<string, boolean> | null>(null);
+  // Demo or real payment is the server's decision (demoPayMENTS), so there is only one switch.
+  const [demoPay, setDemoPay] = useState(false);
   useEffect(() => {
     if (!apiEnabled) return;
-    api<{ method: string; available: boolean }[]>("/payments/methods")
+    api<{ method: string; available: boolean; provider: string | null }[]>("/payments/methods")
       .then((list) => {
+        setDemoPay(list.some((x) => x.provider === "simulated"));
         const m = Object.fromEntries(list.map((x) => [x.method, x.available]));
         setUsable(m);
         const first = PAY.find((p) => m[p.toLowerCase()]);
@@ -155,8 +156,8 @@ export default function CartPage() {
             <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="+998 90 123 45 67" />
           </label>}
           <div className="pay-tg">
-            <div className="pay-tg-head">{DEMO_PAY ? <Icon name="shield" size={20} /> : <TelegramLogo size={22} />}<b>{DEMO_PAY ? t("pay_title") : t("pay_tg_title")}</b></div>
-            <p>{DEMO_PAY ? t("pay_demo") : t("pay_tg_note")}</p>
+            <div className="pay-tg-head">{demoPay ? <Icon name="shield" size={20} /> : <TelegramLogo size={22} />}<b>{demoPay ? t("pay_title") : t("pay_tg_title")}</b></div>
+            <p>{demoPay ? t("pay_demo") : t("pay_tg_note")}</p>
             <div className="pay">
               {PAY.map((m) => {
                 const off = usable !== null && !usable[m.toLowerCase()];
@@ -197,13 +198,12 @@ export default function CartPage() {
                 return;
               }
               const code = String(Math.floor(100000 + Math.random() * 900000));
-              if (TG.payments.live) openTelegram(tgUrl("bot", `pay_${code}_${pay.toLowerCase()}`));
-              else showToast(t("tg_soon"));
+              showToast(t("tg_soon"));
               setDone({ code, point: point ? l(point.name) : "" });
               clear();
             }}
           >
-            {DEMO_PAY ? <>{t("pay_btn")} · {pay}</> : <><TelegramLogo size={20} /> {t("pay_tg_btn")} · {pay}</>}
+            {demoPay ? <>{t("pay_btn")} · {pay}</> : <><TelegramLogo size={20} /> {t("pay_tg_btn")} · {pay}</>}
           </button>
           {apiEnabled && !user && <div className="notice"><TelegramLogo size={16} />{t("signin_to_order")}</div>}
           {apiEnabled && !user && <SignIn big />}

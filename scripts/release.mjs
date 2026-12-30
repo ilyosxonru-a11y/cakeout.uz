@@ -33,6 +33,7 @@ try { sh("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"]); } catch
 // 2. Checks (same as CI)
 step("Type checks, lint, unit tests", npm, ["run", "check"]);
 step("End-to-end tests (local database)", npm, ["run", "test:e2e"]);
+step("Upgrade test (old version's data → this version)", npm, ["run", "test:upgrade"]);
 step("Website build", npm, ["run", "build:web"]);
 
 // 3. Restore points before touching production

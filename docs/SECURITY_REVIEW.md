@@ -20,12 +20,13 @@ Severity: **critical** = blocks a real launch · **high** = fix before real lock
 | 6 | Orders left in a fridge after their code expired were silent | medium | one alert to staff per order (call, re-issue, or refund) |
 | 7 | `ws` (inside Wrangler's local dev server) had a high-severity DoS advisory | high (dev only) | `npm audit fix` → Wrangler 4.173.1; 0 vulnerabilities in all three packages |
 | 8 | Unused plain-text pickup-code generator left in the code | low | removed |
+| 9 | **Found on 30 December, missed by the first review:** the public `/catalog` returned every column of the fridges table, including owner name, Telegram id, payout account and the one-time invite code | high | Columns are listed by name; `e2e-qa` checks the exact public columns and that no owner data appears. |
 
 ## Must be done before real customers (critical)
 
 | Item | Why | How |
 |---|---|---|
-| **Switch off demo payments in production** | With `DEMO_PAYMENTS = "1"` anyone can mark their own order paid for free | Set merchant token(s), set `DEMO_PAYMENTS = "0"` in `apps/api/wrangler.toml` (production vars), deploy. The admin readiness checklist now shows this item. |
+| **Switch off demo payments in production** | With `DEMO_PAYMENTS = "1"` anyone can mark their own order paid for free | Set merchant token(s), set `DEMO_PAYMENTS = "0"` in `apps/api/wrangler.toml` (production vars), release (`docs/PAYMENTS.md`). `e2e-live` tests this mode. The admin readiness checklist now shows this item. |
 | **Real door readers get their own keys** | The simulator page is for admins/operators only, but real fridges must use device keys | Admin → Door readers → add one per fridge; put the id + key into the device (shown once). |
 
 ## Reviewed and OK
@@ -42,7 +43,7 @@ Severity: **critical** = blocks a real launch · **high** = fix before real lock
 - **Lockers**: QR token (128-bit) + PIN stored only as keyed hashes, single use, 72 h expiry, bound to the order's
   fridge; collection only on the door-closed event; commands expire after 60 s; per-device keys; all door actions
   and overrides audited.
-- **Data exposure**: payout details masked everywhere (API, audit log); supplier documents never public
+- **Data exposure**: payout details masked in signed-in answers and the audit log (the public catalog was the exception, #9); supplier documents never public
   (`no-store`, owner + admins only, 404 to others); errors return `server_error` without details.
 - **Website**: React escapes all text; the only raw HTML is the QR SVG generated locally; the session token is kept
   in `localStorage` (no third-party scripts on the site besides Telegram's login widget).

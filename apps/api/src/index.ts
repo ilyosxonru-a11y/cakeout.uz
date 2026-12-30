@@ -14,6 +14,7 @@ import { cleanLimits, levelOf, limitFor, lowStockList } from "./lowstock";
 import { checkoutUrl, holdExpired, holdExpiresAt, methodStatus, providerFor, type Method } from "./providers";
 import { paymentEvent } from "./payments";
 import { financeReport, period } from "./finance";
+import { pilotMetrics } from "./metrics";
 import { ackCommand, alertOps, confirmCollected, emergencyOpen, ensureCompartments, EVENT_TYPES, handleEvent, lockerWatch, openForPickup, pendingCommands, startLoading, type EventType } from "./locker";
 import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
@@ -143,11 +144,13 @@ app.get("/health/deep", async (c) => {
 app.get("/catalog", async (c) => {
   const db = c.env.DB;
   const [regions, points, suppliers, products] = await Promise.all([
-    db.prepare(`SELECT * FROM regions`).all(),
-    db.prepare(`SELECT * FROM points WHERE active = 1`).all(),
+    // Public endpoint: name every column. Never SELECT * here — points also hold owner names, payout accounts and invite codes.
+    db.prepare(`SELECT id, name FROM regions`).all(),
+    db.prepare(`SELECT id, region_id, kind, name, address, lat, lng, hours, cells, is_demo FROM points WHERE active = 1`).all(),
     // A supplier is listed only once approved AND with a payout account connected.
     db.prepare(`SELECT id, name, regions, cutoff_hour, rating, orders_count FROM suppliers WHERE status = 'approved' AND payout_method IS NOT NULL`).all(),
-    db.prepare(`SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL`).all(),
+    db.prepare(`SELECT p.id, p.supplier_id, p.category, p.name, p.description, p.price, p.weight, p.preorder, p.photo, p.photos, p.composition, p.stock, p.active,
+      p.sell_whole, p.sell_portion, p.portion_price, p.sell_kg, p.kg_price, p.shelf_hours, p.created_at FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL`).all(),
   ]);
   const L = (r: Record<string, unknown>, ...keys: string[]) => ({ ...r, ...Object.fromEntries(keys.map((k) => [k, json(r[k] as string, null)])) });
   c.header("cache-control", "public, max-age=60");
@@ -155,7 +158,7 @@ app.get("/catalog", async (c) => {
     regions: regions.results.map((r) => L(r, "name")),
     points: points.results.map((r) => L(r, "name", "address")),
     suppliers: suppliers.results.map((r) => L(r, "regions")),
-    products: products.results.map((r) => ({ ...L(r, "name", "description", "composition", "photos"), preorder: !!r.preorder, review_status: undefined, review_note: undefined })),
+    products: products.results.map((r) => ({ ...L(r, "name", "description", "composition", "photos"), preorder: !!r.preorder })),
   });
 });
 
@@ -242,7 +245,8 @@ app.post("/orders", requireUser(), async (c) => {
 });
 
 const payLinks = (env: Env, id: string, method: string) => {
-  const provider = providerFor(env, method as Method) ?? "simulated";
+  // No provider for this method any more (e.g. demo switched off before its token was set): Telegram explains it to the customer.
+  const provider = providerFor(env, method as Method) ?? "telegram";
   return { demo: provider === "simulated", provider, payUrl: checkoutUrl(env, provider, id, method as Method) };
 };
 
@@ -357,6 +361,7 @@ app.get("/orders", requireUser(), async (c) => {
       pickup_state: cred?.state ?? null, // active | used | expired
       hold_expires_at: o.status === "awaiting_payment" ? holdExpiresAt(o.created_at as string) : null,
       pickup_expires_at: cred?.expiresAt ?? null,
+      ...(o.status === "awaiting_payment" ? { pay: payLinks(c.env, o.id as string, o.pay_method as string) } : {}),
       items: items.filter((i) => i.order_id === o.id).map((i) => ({ ...i, name: json(i.name as string, null) })),
     };
   })));
@@ -611,6 +616,11 @@ app.post("/admin/documents/:id/:action{approve|reject}", requireUser("admin"), a
 });
 
 // ── Admin: finance report (commission, fridge-owner shares, supplier payables) ──
+app.get("/admin/metrics", requireUser("admin"), async (c) => {
+  const p = period(c.req.query("from"), c.req.query("to"));
+  if (!p) return bad(c, "bad_period");
+  return c.json(await pilotMetrics(c.env, p.from, p.to));
+});
 app.get("/admin/finance", requireUser("admin"), async (c) => {
   const p = period(c.req.query("from"), c.req.query("to"));
   if (!p) return bad(c, "bad_period");

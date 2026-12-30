@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useStore } from "@/lib/store";
-import { regions } from "@/lib/data";
+import { catalogInfo, regions } from "@/lib/data";
 import { BrandMark } from "./Header";
 import { Icon } from "./Icon";
 import { TgLink } from "./Telegram";
@@ -27,6 +27,7 @@ export function Footer() {
               <li><Link href="/catalog/">{t("nav_catalog")}</Link></li>
               <li><Link href="/points/">{t("nav_points")}</Link></li>
               <li><Link href="/cart/">{t("nav_cart")}</Link></li>
+              <li><Link href="/help/">{t("hp_title")}</Link></li>
             </ul>
           </div>
           <div>
@@ -46,7 +47,7 @@ export function Footer() {
           </div>
         </div>
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} CakeOut · {t("footer")} · {t("demo_footer")}</span>
+          <span>© {new Date().getFullYear()} CakeOut · {t("footer")}{catalogInfo.samples ? ` · ${t("demo_footer")}` : ""}</span>
           <span>cakeout.uz</span>
         </div>
       </div>

@@ -3,12 +3,15 @@
 Follows the master development instruction (phases 1–11). Updated at the end of every phase.
 
 ## Current phase
-**Phase 10 done.** **Next: Phase 11 — pilot launch preparation** (operational checklist, supplier onboarding, locker loading procedure, customer instructions, refund/cancellation policy text, emergency procedures, monitoring checklist, pilot metrics; list of what still needs people, equipment, credentials). Production is still on the 1 Dec code: releasing phases 2–10 needs the owner's explicit approval (`npm run release`).
+**All 11 phases of the software roadmap are done.** Production still runs the 1 December version. What remains needs the
+owner: see `docs/PILOT.md` §1 (approval to release, merchant account, fridge hardware, location, bakeries, operator,
+refund decisions).
 
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
+| 11 — Pilot launch preparation | `docs/PILOT.md` (blockers, launch checklist, bakery onboarding, loading, customer sign, refund rules, emergencies, daily list, targets), `PAYMENTS.md`, `LOCKER_HARDWARE.md`, `SYSTEM.md`, generated `API.md`; admin **Pilot results** (`GET /admin/metrics`); customer help page `/help/`; **upgrade test** (live version's data → this version: 15 tables, 301 rows unchanged); `e2e-live` (demo payments off, cart → collected); fixes: public catalog exposed fridge-owner columns, demo/real payment had two switches (now one, on the server), "demo version" footer goes away when samples are hidden, admin page overflowed on phones; tests run in parallel (~25 s) | branch `feature/pilot-launch` |
 | 10 — Production deployment prep | `/health/deep` (database, migrations vs `EXPECTED_MIGRATIONS`, demo-payments flag; 503 when unhealthy); structured error logs + Telegram alert to admins (max 1 per 10 min); Workers Logs on (prod + staging); `npm run release -- --confirm=<commit>` (main only, clean, up to date → all checks → DB restore point + previous API version logged → migrations → API → health → push main for the website; prints rollbacks); GitHub "Uptime" workflow every 15 min (email; optional Telegram); `docs/DEPLOYMENT.md` (environments, release, migrations, rollback, monitoring, recovery runbook, api.cakeout.uz options) | see git log (`Phase 10: production deployment preparation`) |
 | 9 — Security, testing & QA | `docs/SECURITY_REVIEW.md` (8 findings fixed: operator role checked first, CORS localhost dev-only, security headers, text limits, PIN daily cap 40 + staff alert on lockouts, uncollected-order alert (migration 0016), dev dependency `ws` → Wrangler 4.173.1, dead code; critical launch items: demo payments off, real reader keys — demo-payments item added to the admin readiness checklist); `e2e-qa` (last-item race, supplier and customer isolation, uncollected, CORS/headers, limits, daily cap); `docs/TESTING.md` maps every scenario from the brief to its test; backup drill on staging (Time Travel restore + export/import) → `docs/BACKUP.md` | see git log (`Phase 9: security, testing and QA`) |
 | 8 — Notifications & administration | Customer notices: supplier accepted; everything prepared ("on its way to the fridge"); **"ready" now means loaded into the fridge** (set by loading, with compartment + PIN) — suppliers marking ready no longer tell customers to come; pickup reminder once when <12 h are left on the code (migration 0015, Tashkent time). Admin: orders list (search, status/fridge filters) with detail (items, payments + events, locker timeline, audit), customers list (orders, spend), door readers (add with key shown once, list, disable), audit log viewer. Operator routes check the role before reading the request. Partner settlements: existing monthly table (sales, commission, net, paid out) + "still owed" on the overview | see git log (`Phase 8: notifications and administration`) |
@@ -66,6 +69,11 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - D1 `cakeout-staging` (EEUR), Worker `cakeout-api-staging` (own random secrets, `TG_DRY_RUN=1`, `DEMO_PAYMENTS=1`),
   Worker `cakeout-staging` (static website). Production untouched (API not redeployed in Phase 2).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
+
+## Tests (end of Phase 11)
+- 36 unit tests, 17 end-to-end suites (426 checks), upgrade test (29 checks), lint 0 errors / 46 warnings, website builds.
+- Staging: help page and Pilot results checked in the browser, desktop and phone width.
+- Not tested: a real payment provider, any real fridge hardware, the uptime workflow (runs only from `main`).
 
 ## Tests (end of Phase 10)
 - `npm run check` (0 errors / 46 warnings, 36 unit), `npm run test:e2e` (16 suites, incl. deep health matching the 16 migration files).
@@ -143,8 +151,6 @@ Follows the master development instruction (phases 1–11). Updated at the end o
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Phase 11 on branch `claude/phase-11-pilot` (from `claude/phase-10-deploy`): `docs/PILOT.md` — operational checklist,
-supplier onboarding steps, locker loading procedure, customer pickup instructions, refund & cancellation rules as
-implemented, emergency procedures, daily monitoring checklist, pilot success metrics (+ an admin "Pilot metrics"
-view if useful), and the list of what still needs people / hardware / credentials. Then the final summary and the
-owner's go/no-go on merging to `main` + `npm run release`.
+Ask the owner to approve the release. After a clear yes: merge `feature/pilot-launch` into `main` locally, then
+`npm run release -- --confirm=<commit>` (tests → restore point → database → API → website), check production, push the
+branch and `main`. Then `docs/PILOT.md` §2.

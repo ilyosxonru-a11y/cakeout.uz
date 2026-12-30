@@ -24,7 +24,7 @@ Production secrets: `BOT_TOKEN`, `SESSION_SECRET`, `WEBHOOK_SECRET`, `ADMIN_TG_I
    npm run release -- --confirm=<short commit>
    ```
 
-   The script stops at the first problem. In order it: checks branch/clean tree/up to date → runs all checks →
+   The script stops at the first problem. In order it: checks branch/clean tree/up to date → runs all checks, including the upgrade test on the live version's data →
    records a **database restore point** and the **previous API version** (`.release-log.jsonl`) → applies pending
    **migrations** → deploys the **API** → waits for `/health/deep` → only then pushes `main` so **GitHub Pages
    publishes the website** (~2 min). It prints the rollback command for each layer.

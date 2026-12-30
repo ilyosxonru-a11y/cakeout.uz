@@ -22,6 +22,8 @@ jobs:
       CI: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the upgrade test checks out the live version (origin/main)
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -43,5 +45,7 @@ jobs:
         run: npm test
       - name: End-to-end tests (local Worker + local D1)
         run: npm run test:e2e
+      - name: Upgrade keeps all data (live version → this one)
+        run: npm run test:upgrade
       - name: Website builds (demo mode)
         run: npm run build:web

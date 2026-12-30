@@ -1,12 +1,19 @@
 # Testing
 
 ```bash
-npm run check      # type checks (both apps) + lint + unit tests (36)
-npm run test:e2e   # fresh local database → local API → 16 end-to-end suites (403 checks)
-npm run build:web  # the website builds (demo mode)
+npm run check         # types, lint, 36 unit tests, API reference up to date
+npm run test:e2e      # 17 end-to-end suites (426 checks) in parallel groups, each on its own fresh local database (~25 s)
+npm run test:upgrade  # the live version's data survives the move to this version (~20 s)
+npm run build:web     # the website builds
 ```
 
-GitHub Actions runs all three on every pull request (`.github/workflows/checks.yml`).
+**Upgrade test:** starts the version on `origin/main`, lets its own suites fill a database, applies the new migrations and
+compares every old row and column, then asks both versions the same questions (balances, income, bookings, orders) and
+checks that sign-ins, waiting orders and unpaid orders still work. Run it before every release.
+
+**Launch settings:** `e2e-live` runs with demo payments off and one connected method, from cart to collected.
+
+GitHub Actions runs all four on every pull request (`.github/workflows/checks.yml`).
 
 ## Launch scenarios → where they're tested
 

@@ -40,8 +40,8 @@ biome.json             lint rules (Biome; ESLint doesn't support TypeScript 7)
 ## 3. Git workflow (most important)
 
 1. **Never commit directly to `main`.** `main` is what's live.
-2. **One branch per task,** named by who works on it: `claude/<task>` or `codex/<task>`
-   (e.g. `codex/landing-copy`, `claude/delivery-runs`).
+2. **One branch per feature,** `feature/<name>` (Codex: `codex/<task>`), pushed to GitHub and tested there
+   (e.g. `feature/delivery-runs`, `codex/landing-copy`).
 3. **Start from the latest `main`** (`git pull` first). Keep branches short-lived; rebase or merge `main` in before
    opening a pull request.
 4. **Open a pull request; the owner approves and merges.** Describe what changed and how it was tested.
@@ -104,13 +104,14 @@ biome.json             lint rules (Biome; ESLint doesn't support TypeScript 7)
 ```bash
 npm run setup        # first time: installs root + both apps, creates apps/api/.dev.vars (fake local values)
 npm run check        # type checks (both apps) + lint (0 errors) + unit tests
-npm run test:e2e     # fresh LOCAL database → local API → all end-to-end suites → stop
+npm run test:e2e     # all end-to-end suites, in parallel groups on fresh LOCAL databases
+npm run test:upgrade # data made by the live version survives the move to this one
 npm run build:web    # the website still builds (demo mode)
 ```
 
 GitHub Actions runs the same steps on every pull request (`.github/workflows/checks.yml`).
 All existing tests must pass. Add tests for new server behaviour (a new `apps/api/scripts/e2e-<feature>.mjs`, added to
-the list in `run-e2e.mjs`, or a unit test). Lint warnings (hook dependencies, accessibility) are allowed but don't add new ones.
+the PLAN in `run-e2e.mjs`, which refuses to run if a suite is missing, or a unit test). Lint warnings (hook dependencies, accessibility) are allowed but don't add new ones.
 Open the local site on `localhost` (not 127.0.0.1) — the API only allows that origin locally.
 
 ## 9. Talking to the owner

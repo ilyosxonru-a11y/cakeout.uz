@@ -74,6 +74,15 @@ ok(pre.headers.get("access-control-allow-origin") !== "https://evil.example", "o
 const h = await call("GET", "/health");
 ok(h.headers.get("x-content-type-options") === "nosniff" && h.headers.get("x-frame-options") === "DENY" && h.headers.get("referrer-policy") === "no-referrer", "security headers on API responses");
 
+// 5b. The public catalog must never carry owner, payout, contract or invite data
+await call("PUT", "/admin/points/tsh-amir/owner", { name: "Maxfiy Egasi", tgId: 8699, method: "bank", details: { holder: "Maxfiy Egasi", account: "20208000555544443333", mfo: "00014", inn: "987654321" } }, admin);
+const invite = JSON.stringify((await call("POST", "/admin/points/tsh-amir/invite", null, admin)).data).match(/own_([a-z0-9]{10,32})/)?.[1];
+const pub = await (await fetch(`${API}/catalog`)).text();
+const allowed = { points: "address,cells,hours,id,is_demo,kind,lat,lng,name,region_id", suppliers: "cutoff_hour,id,name,orders_count,rating,regions", regions: "id,name" };
+ok(!!invite && !pub.includes(invite), "a fridge owner's invite code is not in the public catalog", String(invite));
+ok(!["Maxfiy", "20208000555544443333", "987654321", "8699"].some((x) => pub.includes(x)), "…nor their name, account or Telegram id");
+ok(Object.entries(allowed).every(([k, v]) => JSON.parse(pub)[k].every((r) => Object.keys(r).sort().join(",") === v)), "the public catalog has exactly the allowed columns", JSON.stringify(Object.keys(JSON.parse(pub).points[0])));
+
 // 6. Input limits
 ok((await call("POST", "/provider/products", { category: "cakes", price: 1000, name: { uz: "x".repeat(500) }, description: { uz: "Juda uzun nomli test mahsuloti." }, photos: ["ph_aaaaaaaaaaaaaaaa"], composition: { ingredients: { uz: "un" }, allergens: [], weightG: 100, portions: 1 } }, A.t)).data?.error === "text_too_long", "over-long product texts are refused");
 ok((await call("POST", "/orders", { pointId: P, payMethod: "click", items: Array.from({ length: 31 }, () => ({ productId: "eclairs", qty: 1 })) }, other)).data?.error === "empty_cart", "carts over 30 lines are refused");

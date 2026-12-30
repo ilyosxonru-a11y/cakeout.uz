@@ -7,11 +7,13 @@
     "typecheck": "npm --prefix apps/api run typecheck && npm --prefix apps/web run typecheck",
     "lint": "biome lint apps/api/src apps/api/scripts apps/api/test apps/web/app apps/web/components apps/web/lib",
     "test": "npm --prefix apps/api test",
-    "check": "npm run typecheck && npm run lint && npm run test",
+    "check": "npm run typecheck && npm run lint && npm run test && node scripts/gen-api-docs.mjs --check",
     "test:e2e": "node apps/api/scripts/run-e2e.mjs",
     "build:web": "npm --prefix apps/web run build",
     "deploy:staging": "node scripts/deploy-staging.mjs",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "test:upgrade": "node apps/api/scripts/upgrade-test.mjs",
+    "docs:api": "node scripts/gen-api-docs.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9"

@@ -1,7 +1,7 @@
 // Client for the CakeOut API (apps/api). When NEXT_PUBLIC_API_URL is empty at build time the site
 // runs in demo mode on the bundled sample data, exactly as before the backend existed.
 import { compositions, type Composition } from "./composition";
-import { points, products, regions, suppliers, type L10n } from "./data";
+import { catalogInfo, points, products, regions, suppliers, type L10n } from "./data";
 import { freshUntil, sales, type StockMap, type Variant } from "./sale";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
@@ -47,13 +47,14 @@ export type ApiOrder = {
   id: string; status: string; total: number; pay_method: string; point_id: string; pickup_code: string | null; cell: string | null; created_at: string;
   qr: string | null; demo_paid?: number; picked_up_at?: string | null; refunded_amount?: number;
   pickup_state?: "active" | "used" | "expired" | null; pickup_expires_at?: string | null; hold_expires_at?: string | null;
+  pay?: { demo: boolean; payUrl: string }; // only while awaiting payment: where to pay (the server decides demo or real)
   items: { product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n }[];
 };
 export type ApiProviderLine = { id: string; status: string; created_at: string; point_id: string; product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n; supplier_status: string };
 
 type Catalog = {
   regions: { id: string; name: L10n }[];
-  points: { id: string; region_id: string; kind: "locker" | "kiosk"; name: L10n; address: L10n; lat: number; lng: number; hours: string }[];
+  points: { id: string; region_id: string; kind: "locker" | "kiosk"; name: L10n; address: L10n; lat: number; lng: number; hours: string; is_demo?: number }[];
   suppliers: { id: string; name: string; regions: string[]; cutoff_hour: number; rating: number; orders_count: number }[];
   products: ApiProduct[];
 };
@@ -78,6 +79,7 @@ export async function loadCatalog(): Promise<boolean> {
   const c = await api<Catalog>("/catalog");
   if (!validCatalog(c)) throw new ApiError(502, "bad_catalog_response");
   const hueOf = (id: string) => [...id].reduce((a, ch) => (a + ch.charCodeAt(0)) % 360, 0);
+  catalogInfo.samples = c.points.some((p) => !!p.is_demo);
   regions.splice(0, regions.length, ...c.regions);
   points.splice(0, points.length, ...c.points.map((p) => ({ id: p.id, region: p.region_id, kind: p.kind, name: p.name, address: p.address, lat: p.lat, lng: p.lng, hours: p.hours })));
   suppliers.splice(0, suppliers.length, ...c.suppliers.map((s) => ({ id: s.id, name: s.name, regions: s.regions, rating: s.rating, orders: s.orders_count, cutoffHour: s.cutoff_hour })));
