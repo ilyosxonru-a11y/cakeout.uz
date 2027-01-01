@@ -4,6 +4,7 @@ Take-out cakes, desserts and cookies from many bakeries, collected from refriger
 Uzbekistan. One platform: website, Telegram Mini Apps (customer, partner, fridge owner), Telegram bot and API.
 
 - Live site: https://cakeout.uz · API: https://cakeout-api.cakeout-api.workers.dev
+- Changing the customer app: [docs/CUSTOMER_APP.md](docs/CUSTOMER_APP.md) · Android: [apps/android/README.md](apps/android/README.md)
 - Project status and checklist: [docs/CakeOut-status.pdf](docs/CakeOut-status.pdf)
 - Technical audit: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md) · Decisions: [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md)
 - **Start here:** [docs/SYSTEM.md](docs/SYSTEM.md) (overview, all documents) · [docs/PILOT.md](docs/PILOT.md) (launch guide)

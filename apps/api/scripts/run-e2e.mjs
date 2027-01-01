@@ -17,7 +17,7 @@ const firstPort = Number(process.env.PORT ?? 8787);
 const PLAN = [
   ["e2e", "e2e-bookings", "e2e-owners", "e2e-accounts"],
   ["e2e-sales", "e2e-freshness", "e2e-refunds", "e2e-review"],
-  ["e2e-security", "e2e-datamodel", "e2e-payments", "e2e-lowstock"],
+  ["e2e-security", "e2e-datamodel", "e2e-payments", "e2e-lowstock", "e2e-customer-app"],
   ["e2e-locker", "e2e-admin", "e2e-qa", "e2e-pilot"],
   ["e2e-live"], // the pilot's real settings: demo payments off
 ];

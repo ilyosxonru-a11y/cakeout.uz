@@ -23,6 +23,7 @@ export type PickupPoint = {
   lat: number;
   lng: number;
   hours: string;
+  cells?: number; // compartments
 };
 
 export type Supplier = {
@@ -47,6 +48,8 @@ export type Product = {
   preorder: boolean; // true = made to order, false = ready stock
   emoji: string;
   hue: number; // card colour
+  rating?: number | null; // average of customers' ratings
+  ratings?: number; // how many
 };
 
 export const regions: Region[] = [
@@ -151,5 +154,3 @@ const STATIC_PRODUCT_IDS = new Set(products.map((p) => p.id));
 export const staticProductIds = () => [...STATIC_PRODUCT_IDS];
 export const supplierHref = (id: string) => `/supplier/?id=${encodeURIComponent(id)}`;
 export const productHref = (id: string) => (STATIC_PRODUCT_IDS.has(id) ? `/product/${id}/` : `/product/view/?id=${encodeURIComponent(id)}`);
-
-export const HERO_PHOTO = "1773578212047-f8f2051f0ff8";

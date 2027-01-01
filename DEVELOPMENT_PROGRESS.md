@@ -10,6 +10,7 @@ refund decisions).
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
+| 12 — Customer app | One customer app for Telegram, Android and the home page (`apps/web/customer/`, `/app/`), phones first; Admin → **App design** (colours, sections, features, texts, live preview, undo); pickup day for cakes, ratings, sign-in through the bot from outside Telegram (migration 0017); Android app `apps/android/`; guide `docs/CUSTOMER_APP.md`; `e2e-customer-app` (41 checks) | branch `feature/customer-app` |
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
 | 11 — Pilot launch preparation | `docs/PILOT.md` (blockers, launch checklist, bakery onboarding, loading, customer sign, refund rules, emergencies, daily list, targets), `PAYMENTS.md`, `LOCKER_HARDWARE.md`, `SYSTEM.md`, generated `API.md`; admin **Pilot results** (`GET /admin/metrics`); customer help page `/help/`; **upgrade test** (live version's data → this version: 15 tables, 301 rows unchanged); `e2e-live` (demo payments off, cart → collected); fixes: public catalog exposed fridge-owner columns, demo/real payment had two switches (now one, on the server), "demo version" footer goes away when samples are hidden, admin page overflowed on phones; tests run in parallel (~25 s) | branch `feature/pilot-launch` |
 | 10 — Production deployment prep | `/health/deep` (database, migrations vs `EXPECTED_MIGRATIONS`, demo-payments flag; 503 when unhealthy); structured error logs + Telegram alert to admins (max 1 per 10 min); Workers Logs on (prod + staging); `npm run release -- --confirm=<commit>` (main only, clean, up to date → all checks → DB restore point + previous API version logged → migrations → API → health → push main for the website; prints rollbacks); GitHub "Uptime" workflow every 15 min (email; optional Telegram); `docs/DEPLOYMENT.md` (environments, release, migrations, rollback, monitoring, recovery runbook, api.cakeout.uz options) | see git log (`Phase 10: production deployment preparation`) |
@@ -151,6 +152,6 @@ refund decisions).
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Ask the owner to approve the release. After a clear yes: merge `feature/pilot-launch` into `main` locally, then
+Ask the owner to approve the release. After a clear yes: merge `feature/customer-app` (it contains `feature/pilot-launch`) into `main` locally, then
 `npm run release -- --confirm=<commit>` (tests → restore point → database → API → website), check production, push the
 branch and `main`. Then `docs/PILOT.md` §2.

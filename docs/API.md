@@ -1,6 +1,6 @@
 # API reference
 
-Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't edit by hand. 99 routes.
+Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't edit by hand. 108 routes.
 
 - Base address: production `https://cakeout-api.cakeout-api.workers.dev`, staging `https://cakeout-api-staging.cakeout-api.workers.dev`.
 - JSON in and out. Signed-in calls send `Authorization: Bearer <session>` (from `/auth/telegram` or `/auth/webapp`).
@@ -29,70 +29,23 @@ Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't e
 | POST | `/auth/telegram` | public |
 | POST | `/auth/webapp` | public |
 | POST | `/auth/dev` | local / staging only |
+| POST | `/auth/app/start` | public |
+| POST | `/auth/app/poll` | public |
+| POST | `/auth/guest` | public |
 
-## /me
-
-| Method | Path | Who |
-|---|---|---|
-| PUT | `/me` | signed in |
-| GET | `/me` | signed in |
-
-## /orders
+## /app
 
 | Method | Path | Who |
 |---|---|---|
-| POST | `/orders` | signed in |
-| POST | `/orders/:id/cancel` | signed in |
-| POST | `/orders/:id/demo-pay` | signed in |
-| POST | `/orders/:id/demo-fail` | signed in |
-| GET | `/orders` | signed in |
-
-## /payments
-
-| Method | Path | Who |
-|---|---|---|
-| GET | `/payments/methods` | public |
-
-## /stock
-
-| Method | Path | Who |
-|---|---|---|
-| GET | `/stock` | public |
-
-## /provider
-
-| Method | Path | Who |
-|---|---|---|
-| GET | `/provider/stock` | supplier owner or staff |
-| PUT | `/provider/stock` | supplier owner or staff |
-| GET | `/provider/low-stock` | supplier owner or staff |
-| PUT | `/provider/low-stock` | supplier owner |
-| POST | `/provider/staff/invites` | supplier owner |
-| GET | `/provider/staff` | supplier owner |
-| DELETE | `/provider/staff/:tgId` | supplier owner |
-| POST | `/provider/documents` | supplier owner |
-| GET | `/provider/documents` | supplier owner |
-| POST | `/provider/apply` | signed in |
-| GET | `/provider/overview` | supplier owner or staff |
-| GET | `/provider/availability` | supplier owner or staff |
-| GET | `/provider/bookings` | supplier owner or staff |
-| POST | `/provider/bookings` | supplier owner or staff |
-| DELETE | `/provider/bookings/:id` | supplier owner or staff |
-| GET | `/provider/monthly` | supplier owner |
-| PUT | `/provider/payout` | supplier owner |
-| GET | `/provider/earnings` | supplier owner |
-| GET | `/provider/products` | supplier owner or staff |
-| POST | `/provider/photos` | supplier owner |
-| POST | `/provider/products` | supplier owner |
-| PATCH | `/provider/products/:id` | supplier owner |
-| GET | `/provider/suborders` | supplier owner or staff |
-| GET | `/provider/orders` | supplier owner or staff |
-| PATCH | `/provider/orders/:id` | supplier owner or staff |
+| GET | `/app/config` | public |
 
 ## /admin
 
 | Method | Path | Who |
 |---|---|---|
+| GET | `/admin/app-config` | admin |
+| PUT | `/admin/app-config` | admin |
+| POST | `/admin/app-config/undo` | admin |
 | GET | `/admin/refunds` | admin |
 | GET | `/admin/orders/:id` | admin |
 | POST | `/admin/orders/:id/refund` | admin |
@@ -137,6 +90,67 @@ Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't e
 | GET | `/admin/balances` | admin |
 | POST | `/admin/payouts/mark-paid` | admin |
 | POST | `/admin/setup-webhook` | admin |
+
+## /me
+
+| Method | Path | Who |
+|---|---|---|
+| PUT | `/me` | signed in |
+| GET | `/me` | signed in |
+
+## /orders
+
+| Method | Path | Who |
+|---|---|---|
+| POST | `/orders` | signed in |
+| POST | `/orders/:id/cancel` | signed in |
+| POST | `/orders/:id/demo-pay` | signed in |
+| POST | `/orders/:id/demo-door` | signed in |
+| POST | `/orders/:id/rating` | signed in |
+| POST | `/orders/:id/demo-fail` | signed in |
+| GET | `/orders` | signed in |
+
+## /payments
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/payments/methods` | public |
+
+## /stock
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/stock` | public |
+
+## /provider
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/provider/stock` | supplier owner or staff |
+| PUT | `/provider/stock` | supplier owner or staff |
+| GET | `/provider/low-stock` | supplier owner or staff |
+| PUT | `/provider/low-stock` | supplier owner |
+| POST | `/provider/staff/invites` | supplier owner |
+| GET | `/provider/staff` | supplier owner |
+| DELETE | `/provider/staff/:tgId` | supplier owner |
+| POST | `/provider/documents` | supplier owner |
+| GET | `/provider/documents` | supplier owner |
+| POST | `/provider/apply` | signed in |
+| GET | `/provider/overview` | supplier owner or staff |
+| GET | `/provider/availability` | supplier owner or staff |
+| GET | `/provider/bookings` | supplier owner or staff |
+| POST | `/provider/bookings` | supplier owner or staff |
+| DELETE | `/provider/bookings/:id` | supplier owner or staff |
+| GET | `/provider/monthly` | supplier owner |
+| PUT | `/provider/payout` | supplier owner |
+| GET | `/provider/earnings` | supplier owner |
+| GET | `/provider/products` | supplier owner or staff |
+| POST | `/provider/photos` | supplier owner |
+| POST | `/provider/products` | supplier owner |
+| PATCH | `/provider/products/:id` | supplier owner |
+| GET | `/provider/suborders` | supplier owner or staff |
+| GET | `/provider/orders` | supplier owner or staff |
+| PATCH | `/provider/orders/:id` | supplier owner or staff |
 
 ## /locker
 

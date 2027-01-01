@@ -1,4 +1,5 @@
 // Telegram webhook: /start (+ deep links), Telegram Payments (Click / Payme / Uzum), supplier buttons.
+import { confirmLogin, loginChoices } from "./applogin";
 import type { Env } from "./env";
 import { paymentEvent } from "./payments";
 import { holdExpired } from "./providers";
@@ -45,6 +46,13 @@ const L = {
     uz: "🧊 Siz <b>{point}</b> muzlatkichining egasi sifatida ulandingiz!\n\nBalans, oylik daromad va bronlarni kuzatish uchun ilovani oching.",
     ru: "🧊 Вы подключены как владелец холодильника <b>{point}</b>!\n\nОткройте приложение, чтобы видеть баланс, месячный доход и брони.",
   },
+  loginAsk: {
+    uz: "🔐 <b>CakeOut ilovasiga kirish</b>\n\nIlovada ko'rinayotgan raqamni tanlang.\n\nAgar ilovaga o'zingiz kirmayotgan bo'lsangiz yoki havolani boshqa odam yuborgan bo'lsa — «Bekor qilish»ni bosing.",
+    ru: "🔐 <b>Вход в приложение CakeOut</b>\n\nВыберите число, которое показывает приложение.\n\nЕсли вы не входите сейчас в приложение или ссылку прислал кто-то другой — нажмите «Отмена».",
+  },
+  loginCancel: { uz: "Bekor qilish", ru: "Отмена" },
+  loginOk: { uz: "✅ Tayyor! CakeOut ilovasiga qayting.", ru: "✅ Готово! Вернитесь в приложение CakeOut." },
+  loginNo: { uz: "Kirish bekor qilindi yoki muddati o'tgan. Ilovada qaytadan urinib ko'ring.", ru: "Вход отменён или истёк. Попробуйте ещё раз в приложении." },
   ownerBad: { uz: "Taklif havolasi eskirgan yoki allaqachon ishlatilgan. Admin'dan yangisini so'rang.", ru: "Ссылка-приглашение устарела или уже использована. Попросите новую у администратора." },
   ownerBtn: { uz: "🧊 Ega kabineti", ru: "🧊 Кабинет владельца" },
   ownerInfo: { uz: "🧊 <b>Muzlatkich egasi kabineti</b>\n\nBalans, oylik daromad va muzlatkich bandligi.", ru: "🧊 <b>Кабинет владельца холодильника</b>\n\nБаланс, месячный доход и загрузка холодильника." },
@@ -91,6 +99,18 @@ export async function handleUpdate(env: Env, u: Update) {
     return;
   }
 
+  // ── Sign-in to the Android app: the person taps the number shown in the app ──
+  if (u.callback_query?.data?.startsWith("lg:")) {
+    const cq = u.callback_query;
+    const [, code, number] = cq.data!.split(":");
+    await upsertUser(env, cq.from);
+    const ok = await confirmLogin(env, code, Number(number), cq.from.id);
+    const text = L[ok ? "loginOk" : "loginNo"][lang(cq.from)];
+    await tg(env, "answerCallbackQuery", { callback_query_id: cq.id });
+    if (cq.message) await tg(env, "editMessageText", { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text });
+    return;
+  }
+
   // ── Supplier buttons on new-order messages ──
   if (u.callback_query?.data) {
     const cq = u.callback_query;
@@ -121,6 +141,13 @@ export async function handleUpdate(env: Env, u: Update) {
   // ── /start and deep links (t.me/CakeOutUzBot?start=pay_<orderId>) ──
   if (m.text?.startsWith("/start")) {
     const payload = m.text.split(" ")[1] ?? "";
+    const login = payload.match(/^login_([0-9a-f]{24})$/);
+    if (login) {
+      const numbers = await loginChoices(env, login[1]);
+      await sendMessage(env, m.chat.id, numbers ? L.loginAsk[lg] : L.loginNo[lg], numbers
+        ? [numbers.map((n) => ({ text: String(n), callback_data: `lg:${login[1]}:${n}` })), [{ text: L.loginCancel[lg], callback_data: `lg:${login[1]}:0` }]] : undefined);
+      return;
+    }
     const own = payload.match(/^own_([a-z0-9]{10,32})$/);
     if (own) {
       const p = await claimOwner(env, own[1], { id: m.from.id, first_name: m.from.first_name });
@@ -165,7 +192,7 @@ export async function handleUpdate(env: Env, u: Update) {
       });
       return;
     }
-    await sendMessage(env, m.chat.id, L.welcome[lg], [[{ text: L.open[lg], web_app: { url: env.SITE_ORIGIN } }]]);
+    await sendMessage(env, m.chat.id, L.welcome[lg], [[{ text: L.open[lg], web_app: { url: `${env.SITE_ORIGIN}/app/` } }]]);
     return;
   }
 
@@ -179,7 +206,7 @@ export async function handleUpdate(env: Env, u: Update) {
     return;
   }
   if (m.text === "/help") {
-    await sendMessage(env, m.chat.id, L.help[lg], [[{ text: L.open[lg], web_app: { url: env.SITE_ORIGIN } }], [{ text: L.partnerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/partner/` } }]]);
+    await sendMessage(env, m.chat.id, L.help[lg], [[{ text: L.open[lg], web_app: { url: `${env.SITE_ORIGIN}/app/` } }], [{ text: L.partnerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/partner/` } }]]);
     return;
   }
 }

@@ -47,7 +47,7 @@ export function Footer() {
           </div>
         </div>
         <div className="footer-bottom">
-          <span>© {new Date().getFullYear()} CakeOut · {t("footer")}{catalogInfo.samples ? ` · ${t("demo_footer")}` : ""}</span>
+          <span suppressHydrationWarning>© {new Date().getFullYear()} CakeOut · {t("footer")}{catalogInfo.samples ? ` · ${t("demo_footer")}` : ""}</span>
           <span>cakeout.uz</span>
         </div>
       </div>

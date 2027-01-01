@@ -41,7 +41,7 @@ export type ApiProduct = {
   id: string; supplier_id: string; category: string; name: L10n; description: L10n | null; price: number; weight: string;
   preorder: boolean; photo: string; photos: string[]; composition: Composition | null; stock: number | null; active: boolean;
   review_status?: "pending" | "approved" | "rejected"; review_note?: string | null; supplier?: string;
-  sell_whole?: boolean | number; sell_portion?: boolean | number; portion_price?: number | null; sell_kg?: boolean | number; kg_price?: number | null; shelf_hours?: number;
+  sell_whole?: boolean | number; sell_portion?: boolean | number; portion_price?: number | null; sell_kg?: boolean | number; kg_price?: number | null; shelf_hours?: number; rating?: number | null; ratings?: number;
 };
 export type ApiOrder = {
   id: string; status: string; total: number; pay_method: string; point_id: string; pickup_code: string | null; cell: string | null; created_at: string;
@@ -50,11 +50,11 @@ export type ApiOrder = {
   pay?: { demo: boolean; payUrl: string }; // only while awaiting payment: where to pay (the server decides demo or real)
   items: { product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n }[];
 };
-export type ApiProviderLine = { id: string; status: string; created_at: string; point_id: string; product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n; supplier_status: string };
+export type ApiProviderLine = { id: string; status: string; created_at: string; pickup_date?: string | null; point_id: string; product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n; supplier_status: string };
 
 type Catalog = {
   regions: { id: string; name: L10n }[];
-  points: { id: string; region_id: string; kind: "locker" | "kiosk"; name: L10n; address: L10n; lat: number; lng: number; hours: string; is_demo?: number }[];
+  points: { id: string; region_id: string; kind: "locker" | "kiosk"; name: L10n; address: L10n; lat: number; lng: number; hours: string; cells?: number; is_demo?: number }[];
   suppliers: { id: string; name: string; regions: string[]; cutoff_hour: number; rating: number; orders_count: number }[];
   products: ApiProduct[];
 };
@@ -81,11 +81,11 @@ export async function loadCatalog(): Promise<boolean> {
   const hueOf = (id: string) => [...id].reduce((a, ch) => (a + ch.charCodeAt(0)) % 360, 0);
   catalogInfo.samples = c.points.some((p) => !!p.is_demo);
   regions.splice(0, regions.length, ...c.regions);
-  points.splice(0, points.length, ...c.points.map((p) => ({ id: p.id, region: p.region_id, kind: p.kind, name: p.name, address: p.address, lat: p.lat, lng: p.lng, hours: p.hours })));
+  points.splice(0, points.length, ...c.points.map((p) => ({ id: p.id, region: p.region_id, kind: p.kind, name: p.name, address: p.address, lat: p.lat, lng: p.lng, hours: p.hours, cells: p.cells })));
   suppliers.splice(0, suppliers.length, ...c.suppliers.map((s) => ({ id: s.id, name: s.name, regions: s.regions, rating: s.rating, orders: s.orders_count, cutoffHour: s.cutoff_hour })));
   products.splice(0, products.length, ...c.products.map((p) => ({
     id: p.id, photo: p.photos?.[0] ?? p.photo, photos: p.photos, supplier: p.supplier_id, category: p.category, name: p.name,
-    description: p.description ?? { uz: "", ru: "", en: "" }, price: p.price, weight: p.weight, preorder: p.preorder, emoji: "", hue: hueOf(p.id),
+    description: p.description ?? { uz: "", ru: "", en: "" }, price: p.price, weight: p.weight, preorder: p.preorder, emoji: "", hue: hueOf(p.id), rating: p.rating, ratings: p.ratings,
   })));
   for (const p of c.products) {
     if (p.composition) compositions[p.id] = p.composition;

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="offline_title">Нет интернета</string>
+  <string name="offline_text">Проверьте подключение. Приложение откроется само, как только появится сеть.</string>
+  <string name="retry">Попробовать ещё раз</string>
+</resources>

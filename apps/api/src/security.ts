@@ -2,6 +2,7 @@
 // door-reader keys and order idempotency keys.
 import type { Env } from "./env";
 import { safeEqual } from "./auth";
+import { codeExpiry } from "./pickup";
 
 const enc = new TextEncoder();
 async function hmacHex(secret: string, data: string) {
@@ -51,6 +52,8 @@ type Cred = { order_id: string; point_id: string; version: number; qr_hash: stri
 /** Create (or replace, with a new version) the pickup credential for an order. PINs are unique among a fridge's active codes. */
 export async function issueCredential(env: Env, orderId: string, pointId: string) {
   const cur = await env.DB.prepare(`SELECT version FROM pickup_credentials WHERE order_id = ?`).bind(orderId).first<{ version: number }>();
+  const o = await env.DB.prepare(`SELECT pickup_date FROM orders WHERE id = ?`).bind(orderId).first<{ pickup_date: string | null }>();
+  const expiresAt = codeExpiry(o?.pickup_date, PICKUP_TTL_HOURS);
   let version = (cur?.version ?? 0) + 1;
   for (let i = 0; i < 25; i++, version++) {
     const { token, pin } = await derive(env, orderId, version);
@@ -63,8 +66,8 @@ export async function issueCredential(env: Env, orderId: string, pointId: string
       `INSERT INTO pickup_credentials (order_id, point_id, version, qr_hash, pin_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(order_id) DO UPDATE SET point_id = excluded.point_id, version = excluded.version, qr_hash = excluded.qr_hash, pin_hash = excluded.pin_hash,
          issued_at = datetime('now'), expires_at = excluded.expires_at, used_at = NULL, failed_attempts = 0`,
-    ).bind(orderId, pointId, version, await hashOf(env, "qr", token), pinHash, sqlNow(PICKUP_TTL_HOURS)).run();
-    return { qr: qrPayload(orderId, token), pin, expiresAt: sqlNow(PICKUP_TTL_HOURS) };
+    ).bind(orderId, pointId, version, await hashOf(env, "qr", token), pinHash, expiresAt).run();
+    return { qr: qrPayload(orderId, token), pin, expiresAt };
   }
   throw new Error("could not issue a unique PIN");
 }

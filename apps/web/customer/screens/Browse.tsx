@@ -1,0 +1,85 @@
+"use client";
+
+// Finding something: the catalog with search, and one product.
+import { useState } from "react";
+import { compositions } from "@/lib/composition";
+import { categories, productById, products } from "@/lib/data";
+import { cartKey, fmtWeight, needsStock, unitOf, variantsOf, type Variant } from "@/lib/sale";
+import { formatPrice } from "@/lib/data";
+import { toCyrillic } from "@/lib/translit";
+import { useStore } from "@/lib/store";
+import { useApp, useProducts } from "../state";
+import { Heart, Ico, Pic, Stepper, Title } from "../ui";
+
+const plain = (s: string) => s.toLowerCase().replace(/['‘’ʻʼ`]/g, "").replace(/ё/g, "е");
+
+export function Catalog() {
+  const { l, catalogStatus, retryCatalog } = useStore();
+  const { on, tx, nav, go } = useApp();
+  const { info } = useProducts();
+  const [q, setQ] = useState("");
+  const [cat, setCat] = useState(nav.cat ?? "all");
+  const words = plain(q).split(/\s+/).filter(Boolean);
+  const list = products.map((p) => ({ p, i: info(p) })).filter(({ p, i }) => !i.gone && (cat === "all" || (cat === "ready" ? i.ready : p.category === cat))
+    && words.every((w) => plain(`${p.name.uz} ${toCyrillic(p.name.uz)} ${p.name.ru} ${p.name.en} ${i.baker}`).includes(w)))
+    .sort((a, b) => Number(b.i.ready) - Number(a.i.ready));
+  const chips = [{ id: "all", name: tx("cAll") }, { id: "ready", name: tx("ready") }, ...categories.map((c) => ({ id: c.id, name: l(c.name) }))];
+  const waiting = catalogStatus === "loading";
+  return (
+    <div className="ca-screen">
+      <Title>{tx("catalog")}</Title>
+      {on("search") && <label className="ca-search"><Ico n="search" size={22} /><input type="search" enterKeyHint="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tx("searchHint")} aria-label={tx("search")} /></label>}
+      <div className="ca-chips">{chips.map((c) => <button key={c.id} aria-pressed={cat === c.id} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
+      {catalogStatus === "error" ? <div className="ca-empty"><p>{tx("offline")}</p><button className="ca-btn" onClick={retryCatalog}>{tx("retry")}</button></div>
+        : waiting ? <p className="ca-empty">{tx("loading")}…</p>
+        : !list.length ? <p className="ca-empty">{tx("nothing")}</p>
+        : <div className="ca-grid">{list.map(({ p, i }) => (
+          <div key={p.id} className="ca-card">
+            <button onClick={() => go({ s: "product", id: p.id, v: i.v })}><Pic p={p} /><b className="name">{i.name}</b><span className={i.ready ? "now" : "later"}>{i.when}</span><b>{i.price}</b></button>
+            <Heart id={p.id} name={i.name} />
+          </div>
+        ))}</div>}
+    </div>
+  );
+}
+
+export function Product() {
+  const { l, lang, add, cart, catalogStatus, showToast } = useStore();
+  const { on, tx, nav, back, go, sheet } = useApp();
+  const { info, left, canBuy, price } = useProducts();
+  const p = productById(nav.id ?? "");
+  const [picked, setPicked] = useState<Variant | undefined>(nav.v as Variant | undefined);
+  const [count, setCount] = useState<number | null>(null);
+  if (!p) return <div className="ca-screen"><p className="ca-empty">{tx(catalogStatus === "loading" ? "loading" : "nothing")}</p><button className="ca-btn" onClick={() => go({ s: "catalog" })}>{tx("catalog")}</button></div>;
+  const i = info(p), c = compositions[p.id];
+  const choices = variantsOf(p).filter((v) => canBuy(p, v));
+  const v = picked && choices.includes(picked) ? picked : choices.includes(i.v) ? i.v : choices[0];
+  const key = v && cartKey(p.id, v), max = v ? Math.min(99, left(p, v) - (cart[key!] ?? 0)) : 0;
+  const n = Math.max(1, Math.min(count ?? (v === "kg" ? 3 : 1), Math.max(1, max)));
+  const unit = v && unitOf(p, v)!;
+  return (
+    <div className="ca-product">
+      <div className="ca-hero">
+        <Pic p={p} size={900} alt={i.name} />
+        <button className="ca-round" aria-label={tx("back")} onClick={back}><Ico n="back" size={22} w={2.4} /></button>
+        <Heart id={p.id} name={i.name} />
+      </div>
+      <div className="ca-screen">
+        <Title>{l(p.name)}</Title>
+        <p className="ca-sub">{i.baker}{on("rating") && p.ratings ? <span className="ca-rating"><Ico n="star" size={16} fill="currentColor" /> {p.rating} ({p.ratings})</span> : null}</p>
+        <p className="ca-desc">{l(p.description)}</p>
+        {!!choices.length && <div className="ca-choices">{choices.map((x) => {
+          const u = unitOf(p, x)!, now = needsStock(p, x), few = left(p, x);
+          return <button key={x} aria-pressed={x === v} onClick={() => { setPicked(x); setCount(null); }}><b>{tx(x)}</b><small>{x === "kg" ? tx("per100") : fmtWeight(u.weightG, lang)}</small><b>{price(p, x)}</b><span className={now ? "now" : "later"}>{now ? (x !== "kg" && few <= 3 ? tx("left", { n: few }) : tx("ready")) : i.bake && i.when && !i.ready ? i.when : tx("toOrderSub")}</span></button>;
+        })}</div>}
+        {c && <><h2 className="ca-h3">{tx("inside")}</h2><p>{l(c.ingredients)}</p>{!!c.allergens.length && <p className="ca-allergy">{tx("allergy", { x: c.allergens.map((a) => tx(a)).join(", ") })}</p>}</>}
+      </div>
+      <div className="ca-bar">
+        {!v || max < 1
+          ? <button className="ca-btn grey" onClick={() => sheet("fridge")}>{tx("gone")}<small>{tx("chooseOther")}</small></button>
+          : <><Stepper value={n} max={max} label={v === "kg" ? fmtWeight(n * 100, lang) : String(n)} less={() => setCount(Math.max(1, n - 1))} more={() => setCount(n + 1)} />
+            <button className="ca-btn" onClick={() => { add(key!, n); showToast(tx("added")); back(); }}>{tx("add")} · {formatPrice(unit!.price * n, lang)}</button></>}
+      </div>
+    </div>
+  );
+}

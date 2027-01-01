@@ -10,14 +10,14 @@ import { Icon, iconPaths } from "./Icon";
 
 type Leaflet = typeof import("leaflet");
 
-const COLORS = { locker: "#c8385a", kiosk: "#4f7f5c" } as const;
+const COLORS = { locker: "#b8234a", kiosk: "#1e5e38" } as const;
 
 function pinHtml(p: PickupPoint, on: boolean) {
   const c = COLORS[p.kind];
   const glyph = p.kind === "locker" ? iconPaths.locker : iconPaths.store;
   return `<div class="pin${on ? " on" : ""}">
-    <svg class="drop" viewBox="0 0 44 56" width="44" height="56"><path d="M22 54S40 34.5 40 21a18 18 0 0 0-36 0c0 13.5 18 33 18 33Z" fill="${on ? "#2b1d16" : c}" stroke="#fff" stroke-width="2.5"/></svg>
-    <span class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="${on ? "#2b1d16" : c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${glyph}</svg></span>
+    <svg class="drop" viewBox="0 0 44 56" width="44" height="56"><path d="M22 54S40 34.5 40 21a18 18 0 0 0-36 0c0 13.5 18 33 18 33Z" fill="${on ? "#2b1420" : c}" stroke="#fff" stroke-width="2.5"/></svg>
+    <span class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="${on ? "#2b1420" : c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${glyph}</svg></span>
   </div>`;
 }
 

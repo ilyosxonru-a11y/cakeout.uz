@@ -13,6 +13,7 @@ import { PayoutForm, PayoutSummary, type MaskedPayout } from "@/components/Payou
 import { MonthlyTable } from "@/components/MonthlyTable";
 import { AdminRefunds } from "@/components/AdminRefunds";
 import { AdminLowStock } from "@/components/AdminLowStock";
+import { AdminDesign } from "@/components/AdminDesign";
 import { AdminPilot } from "@/components/AdminPilot";
 import { AdminFinance } from "@/components/AdminFinance";
 import { AdminMetrics } from "@/components/AdminMetrics";
@@ -58,6 +59,7 @@ export default function AdminPage() {
         <>
           <button className="btn tg" onClick={webhook}><Icon name="send" size={18} /> {t("adm_webhook")}</button>
           <AdminPilot />
+          <AdminDesign />
           <AdminMetrics />
           <Review />
           <AdminOrders />

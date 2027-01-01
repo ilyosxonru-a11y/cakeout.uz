@@ -17,6 +17,9 @@ import { financeReport, period } from "./finance";
 import { pilotMetrics } from "./metrics";
 import { ackCommand, alertOps, confirmCollected, emergencyOpen, ensureCompartments, EVENT_TYPES, handleEvent, lockerWatch, openForPickup, pendingCommands, startLoading, type EventType } from "./locker";
 import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
+import { cleanConfig, readConfig, saveConfig, undoConfig } from "./appconfig";
+import { pollLogin, startLogin } from "./applogin";
+import { earliestPickup, MAX_PICKUP_DAYS, validPickupDate } from "./pickup";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
 import { cancelOrder, needsStock, openableStatuses, putBackStock, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
 import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, releaseCredential, issueCredential, pruneRateLimits, SCAN_FAIL_DAY_LIMIT, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
@@ -125,7 +128,7 @@ async function upsertAndIssue(c: Context<{ Bindings: Env; Variables: Vars }>, u:
 
 app.get("/health", (c) => c.json({ ok: true }));
 // Deep check for uptime monitoring: database reachable, schema up to date, environment.
-const EXPECTED_MIGRATIONS = 16; // bump with every new migration (checked by e2e-admin)
+const EXPECTED_MIGRATIONS = 17; // bump with every new migration (checked by e2e-admin)
 app.get("/health/deep", async (c) => {
   const started = Date.now();
   try {
@@ -143,7 +146,7 @@ app.get("/health/deep", async (c) => {
 // ── Public catalog ──
 app.get("/catalog", async (c) => {
   const db = c.env.DB;
-  const [regions, points, suppliers, products] = await Promise.all([
+  const [regions, points, suppliers, products, ratings] = await Promise.all([
     // Public endpoint: name every column. Never SELECT * here — points also hold owner names, payout accounts and invite codes.
     db.prepare(`SELECT id, name FROM regions`).all(),
     db.prepare(`SELECT id, region_id, kind, name, address, lat, lng, hours, cells, is_demo FROM points WHERE active = 1`).all(),
@@ -151,14 +154,16 @@ app.get("/catalog", async (c) => {
     db.prepare(`SELECT id, name, regions, cutoff_hour, rating, orders_count FROM suppliers WHERE status = 'approved' AND payout_method IS NOT NULL`).all(),
     db.prepare(`SELECT p.id, p.supplier_id, p.category, p.name, p.description, p.price, p.weight, p.preorder, p.photo, p.photos, p.composition, p.stock, p.active,
       p.sell_whole, p.sell_portion, p.portion_price, p.sell_kg, p.kg_price, p.shelf_hours, p.created_at FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL`).all(),
+    db.prepare(`SELECT product_id, ROUND(AVG(rating), 1) AS rating, COUNT(*) AS n FROM reviews GROUP BY product_id`).all<{ product_id: string; rating: number; n: number }>(),
   ]);
+  const rated = new Map(ratings.results.map((r) => [r.product_id, r]));
   const L = (r: Record<string, unknown>, ...keys: string[]) => ({ ...r, ...Object.fromEntries(keys.map((k) => [k, json(r[k] as string, null)])) });
   c.header("cache-control", "public, max-age=60");
   return c.json({
     regions: regions.results.map((r) => L(r, "name")),
     points: points.results.map((r) => L(r, "name", "address")),
     suppliers: suppliers.results.map((r) => L(r, "regions")),
-    products: products.results.map((r) => ({ ...L(r, "name", "description", "composition", "photos"), preorder: !!r.preorder })),
+    products: products.results.map((r) => ({ ...L(r, "name", "description", "composition", "photos"), preorder: !!r.preorder, rating: rated.get(r.id as string)?.rating ?? null, ratings: rated.get(r.id as string)?.n ?? 0 })),
   });
 });
 
@@ -187,6 +192,44 @@ app.post("/auth/dev", async (c) => {
   const { id, first_name } = await c.req.json<{ id: number; first_name: string }>();
   return upsertAndIssue(c, { id, first_name: first_name ?? "Dev" });
 });
+
+// Android app: sign in through the bot (see applogin.ts).
+app.post("/auth/app/start", async (c) => {
+  if (!(await hit(c.env, `app-login:${ipOf(c)}`, 20, 600))) return bad(c, "too_many_attempts", 429);
+  return c.json(await startLogin(c.env));
+});
+app.post("/auth/app/poll", async (c) => {
+  const { poll } = await c.req.json<{ poll: string }>();
+  if (!/^[0-9a-f]{48}$/.test(poll ?? "")) return bad(c, "bad_request");
+  const r = await pollLogin(c.env, poll);
+  c.header("cache-control", "no-store");
+  if (!("tgId" in r)) return c.json({ state: r.state });
+  const user = await c.env.DB.prepare(`SELECT * FROM users WHERE tg_id = ?`).bind(r.tgId).first<UserRow>();
+  if (!user) return c.json({ state: "expired" });
+  return c.json({ state: "ok", token: await signSession(r.tgId, c.env.SESSION_SECRET), user });
+});
+// Test builds only (staging and local): a made-up customer, so the app can be tried without a bot. Never on production.
+const testGuests = (env: Env) => env.TG_DRY_RUN === "1" && env.TEST_GUESTS === "1";
+app.post("/auth/guest", async (c) => {
+  if (!testGuests(c.env)) return bad(c, "not_found", 404);
+  if (!(await hit(c.env, `guest:${ipOf(c)}`, 20, 3600))) return bad(c, "too_many_attempts", 429);
+  return upsertAndIssue(c, { id: 9_000_000_000_000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000_000), first_name: "Test mijoz" });
+});
+
+// ── Customer app settings (admins change them in Admin → App design; the app reads them on every start) ──
+app.get("/app/config", async (c) => {
+  c.header("cache-control", "no-store");
+  return c.json({ config: (await readConfig(c.env)).config, testLogin: testGuests(c.env) });
+});
+app.get("/admin/app-config", requireUser("admin"), async (c) => c.json(await readConfig(c.env)));
+app.put("/admin/app-config", requireUser("admin"), async (c) => {
+  const r = cleanConfig(await c.req.json().catch(() => null));
+  if ("error" in r) return bad(c, r.error);
+  await saveConfig(c.env, r.config);
+  return c.json(await readConfig(c.env));
+});
+app.post("/admin/app-config/undo", requireUser("admin"), async (c) =>
+  (await undoConfig(c.env)) ? c.json(await readConfig(c.env)) : bad(c, "nothing_to_undo", 409));
 
 // Profile: phone (optional, Uzbek mobile format) and the language bot messages use.
 app.put("/me", requireUser(), async (c) => {
@@ -223,7 +266,7 @@ app.get("/me", requireUser(), async (c) => {
 });
 
 // ── Customer orders ──
-type NewOrder = { pointId: string; payMethod: "click" | "payme" | "uzum"; phone?: string; items: { productId: string; variant?: Variant; qty: number }[] };
+type NewOrder = { pointId: string; payMethod: "click" | "payme" | "uzum"; phone?: string; pickupDate?: string; items: { productId: string; variant?: Variant; qty: number }[] };
 
 app.post("/orders", requireUser(), async (c) => {
   const u = c.get("user");
@@ -268,9 +311,9 @@ async function createOrder(c: Context<{ Bindings: Env; Variables: Vars }>, u: Us
   // Prices, weights and availability come from the database, never from the client.
   const ids = [...new Set(items.map((i) => i.productId))];
   const { results: prods } = await c.env.DB.prepare(
-    `SELECT p.*, s.regions FROM products p JOIN suppliers s ON s.id = p.supplier_id
+    `SELECT p.*, s.regions, s.cutoff_hour FROM products p JOIN suppliers s ON s.id = p.supplier_id
      WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL AND p.id IN (${ids.map(() => "?").join(",")})`,
-  ).bind(...ids).all<SaleRow & { name: string; supplier_id: string; regions: string }>();
+  ).bind(...ids).all<SaleRow & { name: string; supplier_id: string; regions: string; cutoff_hour: number }>();
   const byId = new Map(prods.map((p) => [p.id, p]));
   type Line = (typeof items)[number] & { p: (typeof prods)[number]; unit: NonNullable<ReturnType<typeof unitOf>>; stock: boolean };
   const lines: Line[] = [];
@@ -281,6 +324,15 @@ async function createOrder(c: Context<{ Bindings: Env; Variables: Vars }>, u: Us
     const unit = unitOf(p, i.variant);
     if (!unit) return bad(c, `variant_not_sold:${i.productId}:${i.variant}`);
     lines.push({ ...i, p, unit, stock: needsStock(p, i.variant) });
+  }
+
+  // A pickup day only makes sense when something is baked to order, and not before every baker can have it ready.
+  const baked = lines.filter((l) => !l.stock);
+  const pickupDate = body.pickupDate || null;
+  if (pickupDate) {
+    if (!baked.length) return bad(c, "pickup_day_not_needed");
+    const earliest = earliestPickup(baked.map((l) => l.p.cutoff_hour));
+    if (!validPickupDate(pickupDate, earliest)) return c.json({ error: "bad_pickup_day", earliest, days: MAX_PICKUP_DAYS }, 400);
   }
 
   // Reserve refrigerator stock line by line; undo everything if any line is short.
@@ -297,8 +349,8 @@ async function createOrder(c: Context<{ Bindings: Env; Variables: Vars }>, u: Us
   const id = newOrderId();
   const total = lines.reduce((a, l) => a + l.unit.price * l.qty, 0);
   await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO orders (id, user_tg_id, point_id, pay_method, total, pickup_code, phone) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .bind(id, u.tg_id, point.id, body.payMethod, total, "", body.phone ?? null), // pickup codes live in pickup_credentials (hashed)
+    c.env.DB.prepare(`INSERT INTO orders (id, user_tg_id, point_id, pay_method, total, pickup_code, phone, pickup_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id, u.tg_id, point.id, body.payMethod, total, "", body.phone ?? null, pickupDate), // pickup codes live in pickup_credentials (hashed)
     ...lines.map((l) => c.env.DB.prepare(
       `INSERT INTO order_items (order_id, product_id, variant, supplier_id, qty, price, unit_weight_g, name, reserved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, l.productId, l.variant, l.p.supplier_id, l.qty, l.unit.price, l.unit.weightG, l.p.name, l.stock ? 1 : 0)),
@@ -330,6 +382,44 @@ app.post("/orders/:id/demo-pay", requireUser(), async (c) => {
   await onPaid(c.env, id, `demo_${id}`);
   const cred = await credentialFor(c.env, id, o.point_id);
   return c.json({ ok: true, qr: cred.qr, pin: cred.pin, expiresAt: cred.expiresAt });
+});
+
+// Test builds only: play the fridge door for your own order (open = scan the code, close = shut the door).
+app.post("/orders/:id/demo-door", requireUser(), async (c) => {
+  if (!testGuests(c.env) || c.env.DEMO_PAYMENTS !== "1") return bad(c, "not_found", 404);
+  const id = c.req.param("id")!;
+  const { action } = await c.req.json<{ action: "open" | "close" }>();
+  const o = await c.env.DB.prepare(`SELECT user_tg_id, status, point_id FROM orders WHERE id = ?`).bind(id).first<{ user_tg_id: number; status: string; point_id: string }>();
+  if (!o || o.user_tg_id !== c.get("user").tg_id) return bad(c, "not_found", 404);
+  const by = `test:${o.user_tg_id}`;
+  if (action === "open") {
+    if (!openableStatuses(c.env).includes(o.status)) return bad(c, "not_ready", 409);
+    if (!(await useCredential(c.env, id))) return bad(c, "already_collected", 409);
+    const r = await openForPickup(c.env, id, o.point_id, by);
+    if ("error" in r) { await releaseCredential(c.env, id); return bad(c, r.error, 409); }
+    return c.json({ ok: true, cell: r.label });
+  }
+  const a = await c.env.DB.prepare(`SELECT compartment_id FROM locker_assignments WHERE order_id = ? AND status = 'opened'`).bind(id).first<{ compartment_id: string }>();
+  if (!a) return bad(c, "door_not_open", 409);
+  await handleEvent(c.env, o.point_id, { type: "door_closed", compartmentId: a.compartment_id }, by);
+  return c.json({ ok: true });
+});
+
+// Rate a collected order: one tap, counted for every product in it. Rating again replaces the customer's earlier rating.
+app.post("/orders/:id/rating", requireUser(), async (c) => {
+  const id = c.req.param("id")!, me = c.get("user").tg_id;
+  const { rating } = await c.req.json<{ rating: number }>();
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return bad(c, "bad_rating");
+  const o = await c.env.DB.prepare(`SELECT user_tg_id, status FROM orders WHERE id = ?`).bind(id).first<{ user_tg_id: number; status: string }>();
+  if (!o || o.user_tg_id !== me) return bad(c, "not_found", 404);
+  if (o.status !== "picked_up") return bad(c, "not_collected", 409);
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE orders SET rating = ? WHERE id = ?`).bind(rating, id),
+    // Items that were refunded weren't received, so they aren't rated.
+    c.env.DB.prepare(`INSERT INTO reviews (product_id, user_tg_id, order_id, rating) SELECT DISTINCT product_id, ?, ?, ? FROM order_items WHERE order_id = ? AND qty > refunded_qty
+      ON CONFLICT(product_id, user_tg_id) DO UPDATE SET order_id = excluded.order_id, rating = excluded.rating, created_at = datetime('now')`).bind(me, id, rating, id),
+  ]);
+  return c.json({ ok: true, rating });
 });
 
 // Simulated failure (demo only): the provider "declines" — the order stays unpaid and can be retried within the hold.
@@ -947,7 +1037,7 @@ const productOut = (r: Record<string, unknown>) => ({
 app.get("/provider/products", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
-  const { results } = await c.env.DB.prepare(`SELECT * FROM products WHERE supplier_id = ? ORDER BY created_at DESC`).bind(sid).all<Record<string, unknown>>();
+  const { results } = await c.env.DB.prepare(`SELECT p.*, (SELECT ROUND(AVG(rating), 1) FROM reviews WHERE product_id = p.id) AS rating, (SELECT COUNT(*) FROM reviews WHERE product_id = p.id) AS ratings FROM products p WHERE supplier_id = ? ORDER BY created_at DESC`).bind(sid).all<Record<string, unknown>>();
   return c.json(results.map(productOut));
 });
 
@@ -1047,7 +1137,7 @@ app.get("/provider/orders", requireSupplier(), async (c) => {
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const { results } = await c.env.DB.prepare(
-    `SELECT o.id, o.status, o.created_at, o.point_id, i.product_id, i.variant, i.qty, i.refunded_qty, i.price, i.unit_weight_g, i.name, i.supplier_status FROM order_items i
+    `SELECT o.id, o.status, o.created_at, o.pickup_date, o.point_id, i.product_id, i.variant, i.qty, i.refunded_qty, i.price, i.unit_weight_g, i.name, i.supplier_status FROM order_items i
      JOIN orders o ON o.id = i.order_id WHERE i.supplier_id = ? AND o.status != 'awaiting_payment' ORDER BY o.created_at DESC LIMIT 200`,
   ).bind(sid).all<Record<string, unknown>>();
   return c.json(results.map((r) => ({ ...r, name: json(r.name as string, null) })));

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { categories, formatPrice, photoUrl, pointById, points, regions } from "@/lib/data";
 import { useStore } from "@/lib/store";
+import { fmtDay } from "@/lib/dates";
 import { api, ApiError, loadCatalog, uploadPhoto, type ApiProduct, type ApiProviderLine, type ApiSupplier } from "@/lib/api";
 import { Icon } from "./Icon";
 import { fmtWeight, needsStock, VARIANTS, type Variant } from "@/lib/sale";
@@ -283,6 +284,7 @@ export function MenuEditor() {
                 {!!p.sell_portion && p.portion_price ? <span className="meta"> · {t("v_portion")} {formatPrice(p.portion_price, lang)}</span> : null}
                 {!!p.sell_kg && p.kg_price ? <span className="meta"> · {t("per_kg", { p: formatPrice(p.kg_price, lang) })}</span> : null}
               </span>
+              {!!p.ratings && <span className="meta">{t("pd_rating", { r: p.rating ?? 0, n: p.ratings })}</span>}
               {st === "rejected" && p.review_note && <span className="meta rv-note">💬 {t("rv_note")}: {p.review_note}</span>}
             </div>
             <button className="btn ghost small" onClick={() => setDraft({
@@ -340,6 +342,7 @@ export function IncomingOrders() {
               <span className={`status ss-${st}`}>{t(`ss_${st}` as Key)}</span>
             </div>
             <div className="meta"><Icon name="pin" size={14} />{point ? l(point.name) : ls[0].point_id}</div>
+            {ls[0].pickup_date && <div className="meta"><Icon name="clock" size={14} /><b>{t("pd_pickup_day", { d: fmtDay(ls[0].pickup_date, lang) })}</b></div>}
             <ul className="order-items">{ls.map((x) => <li key={x.product_id + x.variant}>{l(x.name)} · {t(`v_${x.variant ?? "whole"}` as Key)} · {x.variant === "kg" ? fmtWeight(x.qty * 100, lang) : `× ${x.qty}`}{x.refunded_qty ? <span className="meta"> · {t("rf_line_refunded", { n: x.variant === "kg" ? fmtWeight(x.refunded_qty * 100, lang) : x.refunded_qty })}</span> : null}</li>)}</ul>
             <div className="order-foot">
               <b>{formatPrice(ls.reduce((a, x) => a + x.price * x.qty, 0), lang)}</b>

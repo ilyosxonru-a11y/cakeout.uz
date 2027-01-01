@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="offline_title">No internet</string>
+  <string name="offline_text">Check your connection. The app opens by itself as soon as you\'re back online.</string>
+  <string name="retry">Try again</string>
+</resources>

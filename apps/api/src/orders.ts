@@ -17,7 +17,7 @@ const T = {
   accepted: { uz: "👩‍🍳 Qandolatchi buyurtma #{id} ni tayyorlashni boshladi.", ru: "👩‍🍳 Кондитер начал готовить заказ #{id}." },
   prepared: { uz: "📦 Buyurtma #{id} tayyorlandi va muzlatgichga olib ketilmoqda ({point}). Qo'yilishi bilan yacheyka va kodni yuboramiz.", ru: "📦 Заказ #{id} приготовлен и едет в холодильник ({point}). Как только его положат, пришлём ячейку и код." },
   rejected: { uz: "⚠️ Buyurtma #{id}dagi ba'zi mahsulotlarni qandolatchi tayyorlay olmaydi. Pul qaytariladi — operator siz bilan bog'lanadi.", ru: "⚠️ Кондитер не может приготовить часть заказа #{id}. Деньги вернём — с вами свяжется оператор." },
-  newOrder: { uz: "🆕 Yangi buyurtma #{id}\n📍 {point}\n\n{lines}\n\nJami: <b>{total}</b>", ru: "🆕 Новый заказ #{id}\n📍 {point}\n\n{lines}\n\nИтого: <b>{total}</b>" },
+  newOrder: { uz: "🆕 Yangi buyurtma #{id}\n📍 {point}{day}\n\n{lines}\n\nJami: <b>{total}</b>", ru: "🆕 Новый заказ #{id}\n📍 {point}{day}\n\n{lines}\n\nИтого: <b>{total}</b>" },
   accept: { uz: "✅ Qabul qilish", ru: "✅ Принять" },
   reject: { uz: "✖️ Rad etish", ru: "✖️ Отклонить" },
   readyBtn: { uz: "📦 Tayyor", ru: "📦 Готово" },
@@ -29,7 +29,7 @@ const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (
 async function orderContext(env: Env, orderId: string) {
   return env.DB.prepare(
     `SELECT o.*, u.lang, p.name AS point_name FROM orders o JOIN users u ON u.tg_id = o.user_tg_id JOIN points p ON p.id = o.point_id WHERE o.id = ?`,
-  ).bind(orderId).first<{ id: string; user_tg_id: number; point_id: string; status: string; total: number; cell: string | null; lang: string; point_name: string }>();
+  ).bind(orderId).first<{ id: string; user_tg_id: number; point_id: string; status: string; total: number; cell: string | null; lang: string; point_name: string; pickup_date: string | null }>();
 }
 
 /** After a successful payment: mark paid, tell the customer, send each supplier its part with action buttons. */
@@ -86,7 +86,7 @@ export async function onPaid(env: Env, orderId: string, chargeId: string, paidAm
   if (env.DEMO_PAYMENTS === "1") {
     // Demo flow: the QR opens the fridge right away (the cakes are already inside).
     await sendMessage(env, o.user_tg_id, fill(T.paidQr[lang], { id: o.id, code: (await credentialFor(env, o.id, o.point_id)).pin ?? "—", point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[lang]) }),
-      [[{ text: T.qrBtn[lang], web_app: { url: `${env.SITE_ORIGIN}/orders/` } }]]);
+      [[{ text: T.qrBtn[lang], web_app: { url: `${env.SITE_ORIGIN}/app/?s=orders` } }]]);
   } else {
     await sendMessage(env, o.user_tg_id, fill(T.paid[lang], { id: o.id }));
   }
@@ -104,6 +104,7 @@ export async function onPaid(env: Env, orderId: string, chargeId: string, paidAm
     const sl = pick(lines[0].owner_lang ?? "uz");
     const text = fill(T.newOrder[sl], {
       id: o.id,
+      day: o.pickup_date ? `\n📅 ${sl === "ru" ? "Забрать" : "Olib ketish kuni"}: <b>${o.pickup_date.split("-").reverse().join(".")}</b>` : "",
       point: esc(json<L10n>(o.point_name, { uz: "", ru: "", en: "" })[sl]),
       lines: lines.map((l) => `• ${esc(json<L10n>(l.name, { uz: "", ru: "", en: "" })[sl])} × ${l.variant === "kg" ? `${l.qty * 100} g` : `${l.qty}${l.variant === "portion" ? (sl === "ru" ? " порц." : " porsiya") : ""}`}`).join("\n"),
       total: fmtSum(lines.reduce((a, l) => a + l.price * l.qty, 0)),

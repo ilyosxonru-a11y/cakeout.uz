@@ -82,7 +82,7 @@ async function finishLoading(env: Env, orderId: string, compartmentId: string, b
   await sendMessage(env, o.user_tg_id, lg === "ru"
     ? `📦 Заказ #${orderId} в холодильнике: ${point}, ячейка <b>${comp?.label}</b>.\nПокажите QR-код считывателю или введите код <b>${pin}</b>.`
     : `📦 Buyurtma #${orderId} muzlatgichda: ${point}, yacheyka <b>${comp?.label}</b>.\nQR kodni o'quvchiga ko'rsating yoki <b>${pin}</b> kodini kiriting.`,
-    [[{ text: lg === "ru" ? "🔳 Открыть QR-код" : "🔳 QR kodni ochish", web_app: { url: `${env.SITE_ORIGIN}/orders/` } }]]);
+    [[{ text: lg === "ru" ? "🔳 Открыть QR-код" : "🔳 QR kodni ochish", web_app: { url: `${env.SITE_ORIGIN}/app/?s=orders` } }]]);
 }
 
 /**
@@ -247,7 +247,7 @@ async function remindPickups(env: Env) {
     await sendMessage(env, r.user_tg_id, lg === "ru"
       ? `⏰ Заказ #${r.order_id} ждёт вас: ${point}${r.cell ? `, ячейка ${r.cell}` : ""}. Код <b>${pin}</b> действует до ${until}.`
       : `⏰ Buyurtma #${r.order_id} sizni kutmoqda: ${point}${r.cell ? `, yacheyka ${r.cell}` : ""}. <b>${pin}</b> kodi ${until} gacha amal qiladi.`,
-      [[{ text: lg === "ru" ? "🔳 Открыть QR-код" : "🔳 QR kodni ochish", web_app: { url: `${env.SITE_ORIGIN}/orders/` } }]]);
+      [[{ text: lg === "ru" ? "🔳 Открыть QR-код" : "🔳 QR kodni ochish", web_app: { url: `${env.SITE_ORIGIN}/app/?s=orders` } }]]);
   }
   return results.length;
 }

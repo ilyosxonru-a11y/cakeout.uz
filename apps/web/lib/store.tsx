@@ -47,14 +47,16 @@ const Ctx = createContext<Store | null>(null);
 
 function usePersisted<T>(key: string, initial: T): [T, (v: T | ((prev: T) => T)) => void] {
   const [value, setValue] = useState<T>(initial);
-  const loaded = useRef(false);
+  const first = useRef(true);
   useEffect(() => {
     const raw = localStorage.getItem(key);
-    if (raw) setValue(JSON.parse(raw));
-    loaded.current = true;
+    // A damaged value must not stop the app from opening.
+    try { if (raw) setValue(JSON.parse(raw)); } catch { console.warn(`Ignored a damaged saved value: ${key}`); }
   }, [key]);
   useEffect(() => {
-    if (loaded.current) localStorage.setItem(key, JSON.stringify(value));
+    // The first run still holds the starting value: writing it would replace what the customer saved.
+    if (first.current) first.current = false;
+    else localStorage.setItem(key, JSON.stringify(value));
   }, [key, value]);
   return [value, setValue];
 }

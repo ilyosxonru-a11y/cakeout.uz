@@ -17,3 +17,7 @@ docs/*.zip
 apps/api/.staging.local
 backups/
 .release-log.jsonl
+
+# Android app: signing keys and builds
+apps/android/keys/
+apps/android/out/

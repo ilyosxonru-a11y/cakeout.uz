@@ -14,6 +14,8 @@ export type Env = {
   /** Shared key the refrigerators' QR readers send with each scan. */
   /** "1" in local dev: log Telegram API calls instead of sending them. */
   TG_DRY_RUN?: string;
+  /** "1" on staging / local only (needs TG_DRY_RUN): the app offers a made-up test customer. */
+  TEST_GUESTS?: string;
   DEV_LOGIN_KEY?: string;
   PICKUP_SECRET?: string; // optional: separate secret for pickup codes and device keys (defaults to SESSION_SECRET) // staging only: required header for POST /auth/dev
 };
