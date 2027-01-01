@@ -3,7 +3,7 @@
 // Channel and group are private for now (invite links). To make them public: in Telegram open
 // the chat → Edit → Channel/Group type → Public → set the username, then put it in `username`.
 export const TG = {
-  bot: { username: "CakeOutUzBot", live: true },       // Login Widget (domain cakeout.uz) + menu button opens the site
+  bot: { username: process.env.NEXT_PUBLIC_BOT_USERNAME || "CakeOutUzBot", live: true }, // Login Widget (domain cakeout.uz) + menu button opens the site. The test site is built with its own bot's name.
   channel: { username: "", invite: "https://t.me/+1aYi7GnKnIFhNmU1", title: "CakeOut", live: true },
   group: { username: "", invite: "https://t.me/+bqhqeOG81WAwZmFl", title: "CakeOut — Chat", live: true },
   // Orders/payments need the Phase 1 backend (bot server + Click/Payme/Uzum via Telegram Payments).

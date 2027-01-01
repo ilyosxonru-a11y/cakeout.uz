@@ -13,6 +13,7 @@ import { VariantPicker } from "@/components/VariantPicker";
 import { CatalogGate } from "@/components/CatalogGate";
 import { compositions } from "@/lib/composition";
 import { fmtWeight } from "@/lib/sale";
+import { fmtReady } from "@/lib/dates";
 
 export function ProductView({ id }: { id: string }) {
   const { t, l, lang, pointId, catalogStatus } = useStore();
@@ -74,7 +75,7 @@ export function ProductView({ id }: { id: string }) {
           </div>
 
           <div className="facts">
-            <div className="fact"><Icon name="clock" size={18} /><div><span>{t("ready_label")}</span><b>{t(`ready_${r.key}`, { t: r.time })}</b></div></div>
+            <div className="fact"><Icon name="clock" size={18} /><div><span>{t("ready_label")}</span><b>{fmtReady(r, lang, t)}</b></div></div>
             <div className="fact"><Icon name="scale" size={18} /><div><span>{t("weight")}</span><b>{weight}</b></div></div>
             {p.preorder && <div className="fact"><Icon name="chef" size={18} /><div><span>{t("preorder")}</span><b>{t("order_before", { h: s.cutoffHour })}</b></div></div>}
             <div className="fact"><Icon name="pin" size={18} /><div><span>{t("pickup_point")}</span><b>{point ? l(point.name) : "—"}</b></div></div>

@@ -1,4 +1,4 @@
-/* The customer app's look. Change colours, corners and font in config.ts (or live in Admin), not here:
+/* The look of the customer and the bakery app. Change colours, corners and font in kit/theme.ts (or live in Admin), not here:
    --brand* = raspberry and its shades, --r / --r-big = corner sizes. The rest of the palette is right below. */
 .ca {
   --brand: #d11f4c; --brand-dark: #ab193e; --brand-text: #b41b41; --brand-soft: #f9e4e9; --brand-mid: #f5ced8; --r: 18px; --r-big: 29px;
@@ -6,10 +6,11 @@
   --c-ok: #1e5e38; --c-ok-bg: #dff1e4; --c-wait: #7a4300; --c-wait-bg: #ffecc9; --c-tg: #1f6fa3; --c-mark: #ffd24a;
   --tabs-h: 72px; --safe: env(safe-area-inset-bottom, 0px);
   min-height: 100vh; background: #fff; color: var(--c-ink); font-family: var(--app-font, var(--font-onest)), system-ui, sans-serif; font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent; /* no blue flash under a finger on Android */
 }
 .ca button, .ca select { font: inherit; color: inherit; cursor: pointer; text-align: inherit; }
-.ca button, .ca a { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-.ca button:active:not(:disabled) { opacity: .82; }
+.ca button, .ca a, .ca label { touch-action: manipulation; }
+.ca button:active:not(:disabled), .ca label.ca-btn:active { opacity: .82; }
 .ca button:disabled { cursor: default; }
 .ca h1, .ca h2, .ca h3 { font-family: inherit; text-wrap: balance; }
 .ca b, .ca small, .ca-card span { display: block; }
@@ -124,12 +125,12 @@
 .ca-chips button[aria-pressed="true"] { background: var(--c-ink); color: #fff; }
 .ca-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; padding-top: 4px; }
 .ca-card { position: relative; }
-.ca-card .open { display: block; width: 100%; height: 100%; }
+.ca-card .open { display: flex; flex-direction: column; width: 100%; height: 100%; } /* photos of one row start at the same height */
 .ca-card .ca-pic { display: grid; border-radius: 24px; }
 .ca-card b, .ca-card span.now, .ca-card span.later { margin: 1px 4px 0; }
 .ca-card .name { margin-top: 9px; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ca-card span.now, .ca-card span.later { font-size: 13px; }
-.ca-card .price { min-height: 44px; padding-right: 48px; display: flex; align-items: center; font-size: 16px; font-weight: 800; }
+.ca-card .price { margin-top: auto; min-height: 44px; padding-right: 48px; display: flex; align-items: center; font-size: 16px; font-weight: 800; }
 .ca-card .ca-add { right: 0; bottom: 0; }
 .ca-heart { position: absolute; right: 6px; top: 6px; width: 44px; height: 44px; display: grid; place-items: center; color: var(--brand) !important; }
 .ca-heart::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: rgb(255 255 255 / .92); }
@@ -166,10 +167,10 @@
 .ca-mapnote { position: absolute; z-index: 1000; left: 16px; right: 16px; top: calc(74px + env(safe-area-inset-top, 0px)); display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r); background: #fff; }
 .ca-mapnote span { flex: 1; }
 .ca-spots { position: absolute; z-index: 1000; inset: auto 0 calc(var(--tabs-h) + var(--safe) + 26px); display: flex; gap: 10px; padding: 0 20px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 20px; scrollbar-width: none; }
-.ca-spot { flex: none; width: calc(100% - 30px); max-width: 420px; scroll-snap-align: center; padding: 16px; border-radius: 26px; background: #fff; box-shadow: 0 4px 18px rgb(29 21 25 / .16); }
+.ca-spot { flex: none; display: flex; flex-direction: column; width: calc(100% - 30px); max-width: 420px; scroll-snap-align: center; padding: 16px; border-radius: 26px; background: #fff; box-shadow: 0 4px 18px rgb(29 21 25 / .16); }
 .ca-spot h2 { font-size: 19px; line-height: 1.2; font-weight: 800; }
-.ca-spot p { margin-top: 2px; color: var(--c-muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ca-spot .row { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
+.ca-spot p { margin-top: 2px; color: var(--c-muted); font-size: 14px; line-height: 1.35; }
+.ca-spot .row { display: flex; align-items: center; gap: 12px; margin: auto 0 0; padding: 12px 0; }
 .ca-spot .pics, .ca-thumbs { display: flex; }
 .ca-spot .ca-pic, .ca-thumbs .ca-pic { width: 50px; height: 50px; margin-right: -10px; border: 3px solid #fff; border-radius: 50%; aspect-ratio: auto; }
 .ca-spot .now { margin-left: 10px; }
@@ -205,6 +206,7 @@
 .ca-days { display: flex; gap: 8px; margin-inline: -16px; padding-inline: 16px; overflow-x: auto; scrollbar-width: none; }
 .ca-days button { flex: none; width: 74px; padding: 7px 4px; text-align: center; }
 .ca-days b { font-size: 19px; line-height: 1.15; }
+.ca-days button:disabled { background: var(--c-soft); color: #6b5761; text-decoration: line-through; }
 .ca-pays { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .ca-pays button { height: 54px; font-weight: 700; text-align: center; }
 .ca-total { display: flex; justify-content: space-between; align-items: baseline; }
@@ -238,6 +240,9 @@
 .ca-pickup { min-height: 100vh; padding: calc(14px + env(safe-area-inset-top, 0px)) 16px calc(20px + var(--safe)); background: var(--brand); color: #fff; text-align: center; }
 .ca-pickup h1 { margin: 20px 0 14px; font-size: 25px; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; }
 .ca-pickup .yours { margin: 10px 0 16px; font-weight: 600; }
+.ca-pickup .yours ul { width: fit-content; max-width: 100%; margin: 0 auto; text-align: left; }
+.ca-pickup .yours li { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.ca-pickup .yours li b { flex: none; min-width: 54px; padding: 2px 8px; text-align: center; font-variant-numeric: tabular-nums; border-radius: 8px; background: var(--c-mark); color: var(--c-ink); }
 .ca-pickhead { display: flex; align-items: center; gap: 12px; text-align: left; }
 .ca-pickhead .ca-round { flex: none; background: var(--brand-dark); }
 .ca-pickhead b { font-size: 17px; line-height: 1.2; }
@@ -299,7 +304,7 @@
 
 /* Narrow phones */
 @media (max-width: 375px) { .ca-card span.now, .ca-card span.later { font-size: 12px; letter-spacing: -.01em; white-space: nowrap; } }
-@media (max-width: 359px) { .ca-h1 { font-size: 23px; } .ca .ca-tabs button { font-size: 12px; } .ca-line { flex-wrap: wrap; } .ca-stars button { width: 48px; } }
+@media (max-width: 359px) { .ca-h1 { font-size: 23px; } .ca .ca-tabs button { font-size: 12px; } .ca-line { flex-wrap: wrap; } .ca-line > div:nth-child(2) { flex-basis: calc(100% - 90px); } .ca-line > .ca-step, .ca-line > .ca-small { margin-left: auto; } .ca-card span.now, .ca-card span.later { white-space: normal; } .ca-card .price { font-size: 14px; } .ca-stars button { width: 48px; } }
 
 /* cakeout.uz home page on tablets and computers */
 @media (min-width: 641px) {

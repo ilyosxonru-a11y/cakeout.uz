@@ -5,7 +5,8 @@ import { api } from "@/lib/api";
 import { LANGS, pointById, products, type Lang } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { tgUrl } from "@/lib/telegram";
-import { openLink, useApp, useProducts } from "../state";
+import { openLink } from "@/kit/phone";
+import { useApp, useProducts } from "../state";
 import { Ico, Pic, Title } from "../ui";
 
 export function Profile() {

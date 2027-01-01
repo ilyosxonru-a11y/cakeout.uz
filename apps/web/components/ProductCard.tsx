@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store";
 import { compositions, nutritionFor } from "@/lib/composition";
 import { Icon } from "./Icon";
 import { cartKey, fmtWeight, saleOf, unitOf, unitsLeft, variantsOf } from "@/lib/sale";
+import { fmtReady } from "@/lib/dates";
 
 export function Photo({ id, alt, w, h, className, priority }: { id: string; alt: string; w: number; h: number; className?: string; priority?: boolean }) {
   return (
@@ -50,7 +51,7 @@ export function ProductCard({ product }: { product: Product }) {
         </div>
         <Link href={href}><h3>{l(product.name)}</h3></Link>
         <div className="card-facts">
-          <span className="meta"><Icon name="clock" size={14} />{t(`ready_${r.key}`, { t: r.time })}</span>
+          <span className="meta"><Icon name="clock" size={14} />{fmtReady(r, lang, t)}</span>
           {comp?.weightG ? <span className="meta"><Icon name="scale" size={14} />{fmtWeight(comp.weightG, lang)}</span> : null}
           {comp?.per100g && <span className="meta"><Icon name="flame" size={14} />{t("kcal_per_portion", { k: nutritionFor(comp, "portion")!.kcal })}</span>}
         </div>

@@ -2,80 +2,32 @@
 
 // Where the fridges are: a full-screen map, and a card for each fridge with what is inside right now.
 import { useEffect, useRef, useState } from "react";
-import "leaflet/dist/leaflet.css";
-import type { Map as LMap, Marker } from "leaflet";
-import { points, products, regions, type PickupPoint } from "@/lib/data";
-import { needsStock, unitOf, unitsLeft, VARIANTS } from "@/lib/sale";
+import { useFridgeMap } from "@/kit/map";
+import { openLink, routeUrl } from "@/kit/phone";
+import { points, products, regions } from "@/lib/data";
+import { readyIn } from "@/lib/sale";
 import { useStore } from "@/lib/store";
-import { openLink, useApp } from "../state";
+import { useApp } from "../state";
 import { Ico, Pic } from "../ui";
 
-/** Directions open in the customer's map app or browser. Yandex Maps is the usual one in Uzbekistan. */
-const routeUrl = (p: PickupPoint) => `https://yandex.com/maps/?rtext=~${p.lat},${p.lng}&rtt=auto`;
-
 export function MapScreen() {
-  const { l, lang, pointId, setPointId, stock, showToast, catalogStatus, catalogVersion, retryCatalog } = useStore();
+  const { l, pointId, setPointId, stock, showToast, catalogStatus, catalogVersion, retryCatalog } = useStore();
   const { tx, go, nav, fridgeId } = useApp();
-  const box = useRef<HTMLDivElement>(null), cards = useRef<HTMLDivElement>(null);
-  const [map, setMap] = useState<LMap | null>(null);
-  const markers = useRef(new Map<string, Marker>());
+  const cards = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState(nav.id ?? fridgeId);
   const sel = points.some((p) => p.id === picked) ? picked : fridgeId;
   const region = points.find((p) => p.id === sel)?.region;
-  const inside = (id: string) => products.filter((p) => VARIANTS.some((v) => unitOf(p, v) && needsStock(p, v) && unitsLeft(stock, id, p, v) > 0));
+  const inside = (id: string) => products.filter((p) => readyIn(stock, id, p));
   // Same order on the cards as on the region buttons.
   const list = regions.flatMap((r) => points.filter((p) => p.region === r.id));
 
+  // The number on a pin is how many kinds are ready in that fridge.
+  const box = useFridgeMap(points.map((p) => ({ id: p.id, region: p.region, lat: p.lat, lng: p.lng, name: l(p.name), pin: String(inside(p.id).length) })), sel, setPicked);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the cards arrive with the live catalog (catalogVersion)
   useEffect(() => {
-    let m: LMap | undefined, gone = false;
-    import("leaflet").then((L) => {
-      if (gone || !box.current) return;
-      m = L.map(box.current, { zoomControl: false }).setView([41.0, 66.5], 6);
-      m.attributionControl.setPrefix(false).setPosition("topright");
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 }).addTo(m);
-      setMap(m);
-    });
-    return () => { gone = true; m?.remove(); };
-  }, []);
-
-  // Pins: the number is how many kinds are ready in that fridge.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the catalog arrays change in place; catalogVersion marks it
-  useEffect(() => {
-    if (!map) return;
-    let gone = false;
-    import("leaflet").then((L) => {
-      if (gone) return;
-      for (const mk of markers.current.values()) mk.remove();
-      markers.current.clear();
-      for (const p of points) {
-        const pin = document.createElement("span");
-        pin.className = `ca-pin ${p.id === sel ? "on" : ""}`;
-        pin.append(Object.assign(document.createElement("b"), { textContent: String(inside(p.id).length) }));
-        const mk = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: "", html: pin, iconSize: [48, 56], iconAnchor: [24, 54] }), title: l(p.name), alt: l(p.name), zIndexOffset: p.id === sel ? 1000 : 0 });
-        mk.on("click", () => setPicked(p.id)).addTo(map);
-        markers.current.set(p.id, mk);
-      }
-    });
-    return () => { gone = true; };
-  }, [map, sel, stock, lang, catalogVersion]);
-
-  // A new city: show all its fridges. Another fridge in the same city: glide to it. The cards cover the bottom, so aim higher.
-  const shownRegion = useRef("");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: coordinates arrive with the live catalog
-  useEffect(() => {
-    const p = points.find((x) => x.id === sel);
-    if (!map || !p) return;
-    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches, place = `${p.region}|${catalogVersion}`;
-    if (shownRegion.current !== place) {
-      shownRegion.current = place;
-      map.fitBounds(points.filter((x) => x.region === p.region).map((x) => [x.lat, x.lng] as [number, number]), { paddingTopLeft: [40, 130], paddingBottomRight: [40, 320], maxZoom: 14, animate: false });
-    } else {
-      const zoom = Math.max(map.getZoom(), 12), at = map.unproject(map.project([p.lat, p.lng], zoom).add([0, 90]), zoom);
-      if (calm) map.setView(at, zoom); else map.flyTo(at, zoom, { duration: 0.7 });
-    }
     const row = cards.current, card = row?.querySelector<HTMLElement>(`[data-id="${CSS.escape(sel)}"]`);
-    if (row && card) row.scrollTo({ left: card.offsetLeft - (row.clientWidth - card.clientWidth) / 2, behavior: calm ? "auto" : "smooth" });
-  }, [map, sel, catalogVersion]);
+    if (row && card) row.scrollTo({ left: card.offsetLeft - (row.clientWidth - card.clientWidth) / 2, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [sel, catalogVersion]);
 
   // Swiping the cards chooses the fridge in the middle.
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);

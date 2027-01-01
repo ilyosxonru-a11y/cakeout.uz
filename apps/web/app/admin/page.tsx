@@ -36,8 +36,8 @@ export default function AdminPage() {
   const isAdmin = apiEnabled && user?.role === "admin";
 
   const webhook = async () => {
-    const r = await api<{ ok: boolean; url: string }>("/admin/setup-webhook", { method: "POST" });
-    showToast(r.ok ? `✓ ${r.url}` : "✗ setWebhook");
+    const r = await api<{ ok: boolean; url: string; bot?: string; error?: string }>("/admin/setup-webhook", { method: "POST" });
+    showToast(r.ok ? `✓ ${r.url}` : `✗ ${r.error ? `${r.error}: @${r.bot}` : "setWebhook"}`);
   };
 
   return (

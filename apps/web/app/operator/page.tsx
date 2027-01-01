@@ -11,7 +11,11 @@ import { api, apiEnabled, ApiError } from "@/lib/api";
 import { SignIn } from "@/components/Telegram";
 import type { Key } from "@/lib/i18n";
 
-type Comp = { id: string; label: string; size: string; state: string; door: string; order_id: string | null; assignment: string | null; opened_at: string | null };
+type Comp = {
+  id: string; label: string; size: string; state: string; door: string; order_id: string | null; assignment: string | null; opened_at: string | null;
+  /** What a baker put behind this door: loading | for_sale | held (an order) | opened | take_out | removing. */
+  item: string | null; item_name: L10n | null; bakery: string | null; best_before: string | null;
+};
 type Dash = {
   point: { id: string; name: L10n; temp_min: number; temp_max: number; last_temp: number | null; last_temp_at: string | null; last_heartbeat_at: string | null; temp_alerted: number; offline_alerted: number; has_device: number };
   compartments: Comp[];
@@ -85,12 +89,14 @@ export default function OperatorPage() {
 
           <h2 className="rf-h">{t("op_compartments")}</h2>
           <div className="op-grid">
-            {d.compartments.map((c) => (
-              <div key={c.id} className={`op-cell st-${c.state} ${c.door === "open" ? "door-open" : ""} ${c.assignment === "opened" ? "opened" : ""}`}>
+            {d.compartments.map((c) => ({ ...c, opened: c.assignment === "opened" || c.item === "opened" })).map((c) => (
+              <div key={c.id} className={`op-cell st-${c.state} ${c.door === "open" ? "door-open" : ""} ${c.opened ? "opened" : ""}`}>
                 <b>{c.label}</b>
-                <span>{c.assignment === "opened" ? t("op_s_opened") : t(`op_s_${c.state}` as Key)}</span>
+                <span>{c.opened ? t("op_s_opened") : c.item === "for_sale" || c.item === "take_out" ? t(`op_i_${c.item}`) : t(`op_s_${c.state}` as Key)}</span>
+                {c.item_name && <span>{l(c.item_name)}</span>}
+                {c.bakery && <span className="meta">{c.bakery}{c.best_before && c.item !== "opened" ? ` · ${t("fresh_until", { t: fmtStamp(c.best_before, lang) })}` : ""}</span>}
                 {c.order_id && <span className="meta">#{c.order_id}</span>}
-                {c.assignment === "opened" && (
+                {c.opened && (
                   <div className="op-actions">
                     <input placeholder={t("rf_reason")} value={reason[c.id] ?? ""} onChange={(e) => setReason((x) => ({ ...x, [c.id]: e.target.value }))} />
                     <button className="btn ghost small" onClick={() => act(() => api(`/operator/orders/${c.order_id}/collected`, { body: { reason: reason[c.id] ?? "" } }), t("op_confirmed"))}>{t("op_confirm_collected")}</button>

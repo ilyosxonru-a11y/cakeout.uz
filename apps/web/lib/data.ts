@@ -33,6 +33,8 @@ export type Supplier = {
   rating: number;
   orders: number;
   cutoffHour: number; // pre-orders placed before this hour are ready next morning
+  closed?: boolean; // takes no new orders to bake right now; what is in the fridges is still for sale
+  daysOff?: number[]; // 1 = Monday … 7 = Sunday
 };
 
 export type Product = {
@@ -119,17 +121,29 @@ export function isAvailableAt(product: Product, pointId: string | null): boolean
   return !point || supplierById(product.supplier).regions.includes(point.region);
 }
 
-export type Readiness = { key: "today" | "tomorrow" | "dayAfter"; time: string };
+const inTashkent = (days = 0) => new Date(Date.now() + 5 * 3600_000 + days * 86400_000);
+/** The date in Tashkent, `n` days from now: "2027-01-31". */
+export const dayIn = (n: number) => inTashkent(n).toISOString().slice(0, 10);
+/** In how many days these bakers can have a cake ready: tomorrow, or the day after once the last hour for orders has passed, and never on a
+ *  day off. Same rule as the server (apps/api/src/pickup.ts and checkout.ts). */
+export function bakeDays(bakers: (Supplier | undefined)[]) {
+  const off = bakers.flatMap((s) => s?.daysOff ?? []);
+  let n = bakers.some((s) => s && inTashkent().getUTCHours() >= s.cutoffHour) ? 2 : 1;
+  while (n < 14 && off.includes(inTashkent(n).getUTCDay() || 7)) n++;
+  return n;
+}
 
-/** When the order can be picked up, based on stock vs pre-order and the supplier's cut-off. */
-export function readiness(product: Product, now = new Date()): Readiness {
+export type Readiness = { key: "today" | "tomorrow" | "dayAfter" | "later"; time: string; day: string };
+
+/** When the order can be picked up, based on stock vs pre-order and the baker's working days. */
+export function readiness(product: Product): Readiness {
   if (!product.preorder) {
     // Ready-made items reach the locker ~3 h after ordering, within delivery hours (10:00–21:00).
-    const h = Math.max(now.getHours() + 3, 10);
-    return h <= 21 ? { key: "today", time: `${String(h).padStart(2, "0")}:00` } : { key: "tomorrow", time: "10:00" };
+    const h = Math.max(inTashkent().getUTCHours() + 3, 10);
+    return h <= 21 ? { key: "today", time: `${String(h).padStart(2, "0")}:00`, day: dayIn(0) } : { key: "tomorrow", time: "10:00", day: dayIn(1) };
   }
-  const cutoff = supplierById(product.supplier).cutoffHour;
-  return now.getHours() < cutoff ? { key: "tomorrow", time: "10:00" } : { key: "dayAfter", time: "10:00" };
+  const n = bakeDays([supplierById(product.supplier)]);
+  return { key: n === 1 ? "tomorrow" : n === 2 ? "dayAfter" : "later", time: "10:00", day: dayIn(n) };
 }
 
 /** Locale for dates in the chosen language (weekday and month names). */
@@ -137,7 +151,7 @@ export const dateLocale = (lang: Lang) => ({ uz: "uz-Latn", cy: "uz-Cyrl", ru: "
 
 const CURRENCY: Record<Lang, string> = { uz: "so'm", cy: "сўм", ru: "сум", en: "UZS" };
 export const formatPrice = (n: number, lang: Lang = "uz") =>
-  n.toLocaleString("ru-RU").replace(/\s/g, " ") + " " + CURRENCY[lang];
+  n.toLocaleString("ru-RU").replace(/\s/g, "\u00a0") + " " + CURRENCY[lang]; // a number never breaks over two lines
 
 /** Demo photos are served by Unsplash's image CDN, resized on the fly. */
 export const photoUrl = (id: string, w: number, h?: number) =>

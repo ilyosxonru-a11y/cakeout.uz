@@ -2,7 +2,7 @@
 // runs in demo mode on the bundled sample data, exactly as before the backend existed.
 import { compositions, type Composition } from "./composition";
 import { catalogInfo, points, products, regions, suppliers, type L10n } from "./data";
-import { freshUntil, sales, type StockMap, type Variant } from "./sale";
+import { bags, freshUntil, sales, type StockMap, type Variant } from "./sale";
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
 export const apiEnabled = API_URL !== "";
@@ -12,7 +12,8 @@ export const getToken = () => (typeof window === "undefined" ? null : localStora
 export const setToken = (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY));
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string) {
+  /** `data` = the rest of the server's answer, e.g. which days are still free. */
+  constructor(public status: number, public code: string, public data: Record<string, unknown> = {}) {
     super(code);
   }
 }
@@ -25,7 +26,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? `http_${res.status}`);
+  if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? `http_${res.status}`, data);
   return data as T;
 }
 
@@ -42,20 +43,25 @@ export type ApiProduct = {
   preorder: boolean; photo: string; photos: string[]; composition: Composition | null; stock: number | null; active: boolean;
   review_status?: "pending" | "approved" | "rejected"; review_note?: string | null; supplier?: string;
   sell_whole?: boolean | number; sell_portion?: boolean | number; portion_price?: number | null; sell_kg?: boolean | number; kg_price?: number | null; shelf_hours?: number; rating?: number | null; ratings?: number;
+  /** Whole cakes baked to order per day; null = no limit. */
+  daily_limit?: number | null;
 };
 export type ApiOrder = {
   id: string; status: string; total: number; pay_method: string; point_id: string; pickup_code: string | null; cell: string | null; created_at: string;
   qr: string | null; demo_paid?: number; picked_up_at?: string | null; refunded_amount?: number;
   pickup_state?: "active" | "used" | "expired" | null; pickup_expires_at?: string | null; hold_expires_at?: string | null;
   pay?: { demo: boolean; payUrl: string }; // only while awaiting payment: where to pay (the server decides demo or real)
-  items: { product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n }[];
+  pickup_date?: string | null; rating?: number | null;
+  /** The fridge doors with this order. Without a product: one door for the whole order. */
+  doors?: { label: string; status: "held" | "opened" | "collected"; product_id: string | null; variant: Variant | null; qty: number | null }[];
+  items: { product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n; from_door?: number }[]; // from_door: it already stood in the fridge
 };
 export type ApiProviderLine = { id: string; status: string; created_at: string; pickup_date?: string | null; point_id: string; product_id: string; variant: Variant; qty: number; refunded_qty?: number; price: number; unit_weight_g: number | null; name: L10n; supplier_status: string };
 
 type Catalog = {
   regions: { id: string; name: L10n }[];
   points: { id: string; region_id: string; kind: "locker" | "kiosk"; name: L10n; address: L10n; lat: number; lng: number; hours: string; cells?: number; is_demo?: number }[];
-  suppliers: { id: string; name: string; regions: string[]; cutoff_hour: number; rating: number; orders_count: number }[];
+  suppliers: { id: string; name: string; regions: string[]; cutoff_hour: number; rating: number; orders_count: number; closed?: boolean | number; days_off?: number[] }[];
   products: ApiProduct[];
 };
 
@@ -82,7 +88,7 @@ export async function loadCatalog(): Promise<boolean> {
   catalogInfo.samples = c.points.some((p) => !!p.is_demo);
   regions.splice(0, regions.length, ...c.regions);
   points.splice(0, points.length, ...c.points.map((p) => ({ id: p.id, region: p.region_id, kind: p.kind, name: p.name, address: p.address, lat: p.lat, lng: p.lng, hours: p.hours, cells: p.cells })));
-  suppliers.splice(0, suppliers.length, ...c.suppliers.map((s) => ({ id: s.id, name: s.name, regions: s.regions, rating: s.rating, orders: s.orders_count, cutoffHour: s.cutoff_hour })));
+  suppliers.splice(0, suppliers.length, ...c.suppliers.map((s) => ({ id: s.id, name: s.name, regions: s.regions, rating: s.rating, orders: s.orders_count, cutoffHour: s.cutoff_hour, closed: !!s.closed, daysOff: s.days_off ?? [] })));
   products.splice(0, products.length, ...c.products.map((p) => ({
     id: p.id, photo: p.photos?.[0] ?? p.photo, photos: p.photos, supplier: p.supplier_id, category: p.category, name: p.name,
     description: p.description ?? { uz: "", ru: "", en: "" }, price: p.price, weight: p.weight, preorder: p.preorder, emoji: "", hue: hueOf(p.id), rating: p.rating, ratings: p.ratings,
@@ -96,14 +102,16 @@ export async function loadCatalog(): Promise<boolean> {
 
 /** What's left in every fridge right now. */
 export async function loadStock(): Promise<StockMap> {
-  const rows = await api<{ point_id: string; product_id: string; variant: Variant; qty: number; best_before: string | null }[]>("/stock");
+  const rows = await api<{ point_id: string; product_id: string; variant: Variant; qty: number; best_before: string | null; doors?: number; pack?: number | null }[]>("/stock");
   if (!Array.isArray(rows) || !rows.every((r) => typeof r.point_id === "string" && typeof r.product_id === "string" && Number.isInteger(r.qty))) throw new ApiError(502, "bad_stock_response");
   const out: StockMap = {};
-  for (const k of Object.keys(freshUntil)) delete freshUntil[k];
+  for (const kept of [freshUntil, bags]) for (const k of Object.keys(kept)) delete kept[k];
   for (const r of rows) {
     out[r.point_id] ??= {};
     out[r.point_id][`${r.product_id}|${r.variant}`] = r.qty;
-    if (r.best_before) freshUntil[`${r.point_id}|${r.product_id}|${r.variant}`] = r.best_before;
+    if (r.variant === "whole" && r.doors) out[r.point_id][`${r.product_id}|now`] = r.doors; // one whole cake per door
+    if (r.pack) bags[`${r.point_id}|${r.product_id}`] = Math.max(1, Math.round(r.pack / 100));
+    if (r.best_before) for (const v of r.variant === "whole" ? ["whole", "now"] : [r.variant]) freshUntil[`${r.point_id}|${r.product_id}|${v}`] = r.best_before;
   }
   return out;
 }

@@ -7,10 +7,10 @@ import { Header } from "./Header";
 import { MobileNav } from "./MobileNav";
 import { Toast } from "./Telegram";
 
-/** Header and footer around the website's pages. The customer app brings its own; on phones so does the home page. */
+/** Header and footer around the website's pages. The customer and the bakery app bring their own; on phones so does the home page. */
 export function SiteChrome({ children }: { children: ReactNode }) {
   const path = usePathname();
-  if (path.startsWith("/app")) return <main className="bare">{children}</main>;
+  if (/^\/(app|partner)(\/|$)/.test(path)) return <main className="bare">{children}</main>;
   const home = path === "/";
   return (
     <div className={`site-chrome ${home ? "home" : ""}`}>

@@ -6,9 +6,9 @@ import { translate, type Key } from "./i18n";
 import { toCyrillic } from "./translit";
 import { miniAppUser, type TgUser } from "./telegram";
 import { api, apiEnabled, loadCatalog, loadStock, setToken, type ApiUser } from "./api";
-import { demoStock, parseKey, type StockMap } from "./sale";
+import { cartKey, demoStock, parseKey, type StockMap } from "./sale";
 
-type Cart = Record<string, number>; // cart key ("id", "id|portion", "id|kg") -> qty (kg: 100 g units)
+type Cart = Record<string, number>; // cart key ("id", "id|now", "id|portion", "id|kg") -> qty (kg: 100 g units)
 
 type Store = {
   lang: Lang;
@@ -153,11 +153,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     lang,
     setLang,
     t: (key, vars) => translate(lang, key, vars),
-    l: (v) => (lang === "cy" ? v.cy ?? toCyrillic(v.uz) : v[lang]),
+    l: (v) => (lang === "cy" ? v.cy ?? toCyrillic(v.uz) : v[lang] || v.uz), // a baker may write the name in Uzbek only
     pointId,
     setPointId,
     cart,
-    add: (key, n = 1) => update(key, (q) => q + n),
+    add: (key, n = 1) => {
+      // A ready cake and the same cake baked to order can't be in one order, so the later choice counts.
+      const { id, variant } = parseKey(key);
+      if (variant === "now" || variant === "whole") setQty(cartKey(id, variant === "now" ? "whole" : "now"), 0);
+      update(key, (q) => q + n);
+    },
     setQty,
     clear: () => setCart({}),
     // A by-weight line counts as one item, whatever its grams.

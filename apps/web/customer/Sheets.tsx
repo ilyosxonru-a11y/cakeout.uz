@@ -1,12 +1,14 @@
 "use client";
 
 // Panels that slide up: choose a fridge, sign in, test payment. The phone's back button closes them.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, setToken, type ApiUser } from "@/lib/api";
+import { useEffect, useState, type ReactNode } from "react";
+import { LoginSteps, useLogin } from "@/kit/login";
+import { Panel as KitPanel } from "@/kit/Panel";
+import { api } from "@/lib/api";
 import { formatPrice, pointById, points, products, regions } from "@/lib/data";
-import { needsStock, unitsLeft, VARIANTS, unitOf } from "@/lib/sale";
-import { fromApiUser, useStore } from "@/lib/store";
-import { openLink, useApp } from "./state";
+import { readyIn } from "@/lib/sale";
+import { useStore } from "@/lib/store";
+import { useApp } from "./state";
 import { Ico } from "./ui";
 
 export function Sheets() {
@@ -16,23 +18,14 @@ export function Sheets() {
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   const { back, tx } = useApp();
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    box.current?.focus({ preventScroll: true });
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") back(); };
-    document.addEventListener("keydown", key);
-    document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", key); document.body.style.overflow = ""; before?.focus?.({ preventScroll: true }); };
-  }, [back]);
-  return <div className="ca-sheet"><button className="veil" aria-label={tx("close")} onClick={back} /><div ref={box} className="box" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}><h2 className="ca-h2">{title}</h2>{children}</div></div>;
+  return <KitPanel title={title} close={tx("close")} onClose={back}>{children}</KitPanel>;
 }
 
 function FridgeSheet() {
   const { l, pointId, setPointId, stock } = useStore();
   const { tx, go, back, fridgeId } = useApp();
   const here = pointById(fridgeId)?.region;
-  const count = (id: string) => products.filter((p) => VARIANTS.some((v) => unitOf(p, v) && needsStock(p, v) && unitsLeft(stock, id, p, v) > 0)).length;
+  const count = (id: string) => products.filter((p) => readyIn(stock, id, p)).length;
   return (
     <Panel title={tx("chooseFridge")}>
       <button className="ca-btn soft" onClick={() => go({ s: "map" })}><Ico n="pin" size={20} /> {tx("onMap")}</button>
@@ -46,45 +39,16 @@ function FridgeSheet() {
   );
 }
 
-type Start = { poll: string; number: number; url: string };
 function SignInSheet() {
-  const { user, setUser } = useStore();
-  const { tx, back, testLogin } = useApp();
-  const [s, setS] = useState<Start | null>(null);
-  const [state, setState] = useState<"wait" | "failed" | "offline">("wait");
-  const done = useCallback((token: string, u: ApiUser) => { setToken(token); setUser(fromApiUser(u)); }, [setUser]);
-  const start = useCallback(() => { setState("wait"); setS(null); api<Start>("/auth/app/start", { method: "POST" }).then(setS).catch(() => setState("offline")); }, []);
-  // The test bot sends no messages, so test builds offer a made-up customer first.
-  const [viaTg, setViaTg] = useState(!testLogin);
-  useEffect(() => { if (viaTg) start(); }, [viaTg, start]);
+  const { user } = useStore();
+  const { tx, back, testLogin, telegram } = useApp();
+  const [viaTg, setViaTg] = useState(!testLogin); // test builds offer a made-up customer first
+  const login = useLogin(viaTg);
   const signedIn = !!user;
   useEffect(() => { if (signedIn) back(); }, [signedIn, back]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `done` changes with every store update and must not restart the polling
-  useEffect(() => {
-    if (!s || state !== "wait") return;
-    let asking = false;
-    const ask = async () => {
-      if (asking) return;
-      asking = true;
-      try {
-        const r = await api<{ state: string; token?: string; user?: ApiUser }>("/auth/app/poll", { body: { poll: s.poll } });
-        if (r.state === "ok") done(r.token!, r.user!); else if (r.state !== "pending") setState("failed");
-      } catch { /* a missed check is retried */ } finally { asking = false; }
-    };
-    const id = setInterval(ask, 2000);
-    document.addEventListener("visibilitychange", ask);
-    return () => { clearInterval(id); document.removeEventListener("visibilitychange", ask); };
-  }, [s, state]);
-  const guest = () => api<{ token: string; user: ApiUser }>("/auth/guest", { method: "POST" }).then((r) => done(r.token, r.user)).catch(() => { setViaTg(true); setState("offline"); });
-  if (!viaTg) return <Panel title={tx("testLogin")}><p>{tx("testLoginSub")}</p><button className="ca-btn" onClick={guest}>{tx("testLogin")}</button><button className="ca-textbtn" onClick={() => setViaTg(true)}>{tx("signIn")}</button></Panel>;
-  return (
-    <Panel title={tx("signIn")}>
-      {state !== "wait" ? <><p>{tx(state === "offline" ? "offline" : "loginFail")}</p><button className="ca-btn" onClick={start}>{tx("retry")}</button></>
-        : <><p>{tx("loginHow")}</p><div className="ca-number" aria-live="polite">{s?.number ?? "··"}</div>
-          <button className="ca-btn tg" disabled={!s} onClick={() => s && openLink(s.url)}>{tx("openTg")}</button><p className="ca-sub center">{tx("loginWait")}</p></>}
-      {testLogin && <button className="ca-textbtn" onClick={guest}>{tx("testLogin")}</button>}
-    </Panel>
-  );
+  const guest = async () => { if (!(await login.guest())) setViaTg(true); };
+  if (!viaTg) return <Panel title={tx("testLogin")}><p>{tx("testLoginSub")}</p><button className="ca-btn" onClick={guest}>{tx("testLogin")}</button>{telegram && <button className="ca-textbtn" onClick={() => setViaTg(true)}>{tx("signIn")}</button>}</Panel>;
+  return <Panel title={tx("signIn")}><LoginSteps login={login} tx={tx} />{testLogin && <button className="ca-textbtn" onClick={guest}>{tx("testLogin")}</button>}</Panel>;
 }
 
 /** Only while the server runs with test payments; real ones open in Telegram. */

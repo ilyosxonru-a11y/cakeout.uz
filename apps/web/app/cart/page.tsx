@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { fmtWeight, parseKey, unitOf, unitsLeft, type Variant } from "@/lib/sale";
+import { fmtWeight, orderItem, parseKey, stepOf, unitOf, unitsLeft, type Choice } from "@/lib/sale";
 import { formatPrice, isAvailableAt, pointById, productById, productHref, supplierById, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { Photo } from "@/components/ProductCard";
@@ -45,12 +45,14 @@ export default function CartPage() {
   const [idemKey, setIdemKey] = useState(() => crypto.randomUUID());
   const [err, setErr] = useState<string | null>(null);
 
-  type Line = { key: string; p: Product; variant: Variant; qty: number; price: number; weightG: number | null; left: number };
-  const lines: Line[] = Object.entries(cart).flatMap(([key, qty]) => {
+  type Line = { key: string; p: Product; variant: Choice; qty: number; by: number; price: number; weightG: number | null; left: number };
+  const lines: Line[] = Object.entries(cart).flatMap(([key, n]) => {
     const { id, variant } = parseKey(key);
     const p = productById(id);
     const u = p && unitOf(p, variant);
-    return p && u ? [{ key, p, variant, qty, price: u.price, weightG: u.weightG, left: unitsLeft(stock, pointId, p, variant) }] : [];
+    if (!p || !u) return [];
+    const by = stepOf(pointId, p, variant); // sweets packed by the baker are sold by the bag
+    return [{ key, p, variant, by, qty: Math.ceil(n / by) * by, price: u.price, weightG: u.weightG, left: unitsLeft(stock, pointId, p, variant) }];
   });
 
   // Orders are split per supplier — each supplier gets only their part.
@@ -117,7 +119,7 @@ export default function CartPage() {
           {[...bySupplier.entries()].map(([sid, items]) => (
             <div className="group" key={sid}>
               <div className="group-head"><Icon name="chef" size={16} />{t("from_supplier")} {supplierById(sid).name}</div>
-              {items.map(({ key, p, qty, variant, price, weightG, left }) => {
+              {items.map(({ key, p, qty, by, variant, price, weightG, left }) => {
                 const ok = isAvailableAt(p, pointId);
                 return (
                   <div className="line" key={key}>
@@ -132,12 +134,12 @@ export default function CartPage() {
                       </div>
                       <div className="meta">{formatPrice(price * qty, lang)}</div>
                       {!ok && <div className="meta" style={{ color: "#8a5a14" }}>{t("not_here")}</div>}
-                      {ok && qty > left && <div className="meta" style={{ color: "#8a5a14" }}>{left > 0 ? (variant === "kg" ? t("left_w", { w: fmtWeight(left * 100, lang) }) : t("left_n", { n: left })) : t("sold_out")}</div>}
+                      {ok && qty > left && <div className="meta" style={{ color: "#8a5a14" }}>{left > 0 ? (variant === "kg" ? t("left_w", { w: fmtWeight(left * 100, lang) }) : t("left_n", { n: left })) : t(variant === "whole" && supplierById(p.supplier).closed ? "baker_closed" : "sold_out")}</div>}
                     </div>
                     <div className="qty">
-                      <button onClick={() => setQty(key, qty - 1)} aria-label={t("remove")}><Icon name="minus" size={16} /></button>
+                      <button onClick={() => setQty(key, qty - by)} aria-label={t("remove")}><Icon name="minus" size={16} /></button>
                       <span>{variant === "kg" ? fmtWeight(qty * 100, lang) : qty}</span>
-                      <button onClick={() => setQty(key, qty + 1)} disabled={qty >= left} aria-label="+1"><Icon name="plus" size={16} /></button>
+                      <button onClick={() => setQty(key, qty + by)} disabled={qty + by > left} aria-label="+1"><Icon name="plus" size={16} /></button>
                     </div>
                   </div>
                 );
@@ -179,7 +181,7 @@ export default function CartPage() {
                 try {
                   const r = await api<{ id: string; payUrl: string; demo?: boolean }>("/orders", {
                     headers: { "idempotency-key": idemKey },
-                    body: { pointId, payMethod: pay.toLowerCase(), phone: user ? undefined : phone, items: lines.map((x) => ({ productId: x.p.id, variant: x.variant, qty: x.qty })) },
+                    body: { pointId, payMethod: pay.toLowerCase(), phone: user ? undefined : phone, items: lines.map(orderItem) },
                   });
                   clear();
                   setIdemKey(crypto.randomUUID());
@@ -191,7 +193,7 @@ export default function CartPage() {
                 } catch (e) {
                   const code = e instanceof ApiError ? e.code : String(e);
                   if (code.startsWith("out_of_stock")) refreshStock();
-                  setErr(code.startsWith("out_of_stock") ? t("err_stock") : t("order_error", { e: code }));
+                  setErr(code.startsWith("out_of_stock") ? t("err_stock") : code.startsWith("bakery_closed") ? t("baker_closed") : code === "no_free_day" ? t("err_no_day") : t("order_error", { e: code }));
                 } finally {
                   setBusy(false);
                 }

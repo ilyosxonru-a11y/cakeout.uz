@@ -3,13 +3,12 @@
 // Finding something: the catalog with search, and one product.
 import { useRef, useState } from "react";
 import { compositions } from "@/lib/composition";
-import { productById, products } from "@/lib/data";
-import { cartKey, fmtWeight, needsStock, unitOf, variantsOf, type Variant } from "@/lib/sale";
-import { formatPrice } from "@/lib/data";
+import { formatPrice, productById, products } from "@/lib/data";
+import { cartKey, fmtWeight, needsStock, unitOf, type Choice } from "@/lib/sale";
 import { toCyrillic } from "@/lib/translit";
 import { useStore } from "@/lib/store";
 import { inType, TYPES } from "../config";
-import { useApp, useProducts } from "../state";
+import { kindOf, useApp, useProducts } from "../state";
 import { Card, Heart, Ico, photosOf, Pic, Stepper, Title } from "../ui";
 
 const plain = (s: string) => s.toLowerCase().replace(/['‘’ʻʼ`]/g, "").replace(/ё/g, "е");
@@ -42,16 +41,17 @@ export function Catalog() {
 export function Product() {
   const { l, lang, add, cart, catalogStatus, showToast } = useStore();
   const { on, tx, nav, back, go, sheet } = useApp();
-  const { info, left, canBuy, price } = useProducts();
+  const { info, left, price, choices: choicesFor, bakeWhen, step: stepFor, first } = useProducts();
   const p = productById(nav.id ?? "");
-  const [picked, setPicked] = useState<Variant | undefined>(nav.v as Variant | undefined);
+  const [picked, setPicked] = useState<Choice | undefined>(nav.v as Choice | undefined);
   const [count, setCount] = useState<number | null>(null);
   if (!p) return <div className="ca-screen"><p className="ca-empty">{tx(catalogStatus === "loading" ? "loading" : "nothing")}</p><button className="ca-btn" onClick={() => go({ s: "catalog" })}>{tx("catalog")}</button></div>;
   const i = info(p), c = compositions[p.id];
-  const choices = variantsOf(p).filter((v) => canBuy(p, v));
+  const choices = choicesFor(p);
   const v = picked && choices.includes(picked) ? picked : choices.includes(i.v) ? i.v : choices[0];
-  const key = v && cartKey(p.id, v), max = v ? Math.min(99, left(p, v) - (cart[key!] ?? 0)) : 0;
-  const n = Math.max(1, Math.min(count ?? (v === "kg" ? 3 : 1), Math.max(1, max)));
+  const key = v && cartKey(p.id, v), step = v ? stepFor(p, v) : 1;
+  const max = v ? Math.floor(Math.min(99, left(p, v) - (cart[key!] ?? 0)) / step) * step : 0;
+  const n = Math.max(step, Math.min(count ?? (v ? first(p, v) : 1), Math.max(step, max)));
   const unit = v && unitOf(p, v)!;
   return (
     <div className="ca-product">
@@ -66,14 +66,14 @@ export function Product() {
         <p className="ca-desc">{l(p.description)}</p>
         {!!choices.length && <div className="ca-choices">{choices.map((x) => {
           const u = unitOf(p, x)!, now = needsStock(p, x), few = left(p, x);
-          return <button key={x} aria-pressed={x === v} onClick={() => { setPicked(x); setCount(null); }}><b>{tx(x)}</b><small>{x === "kg" ? tx("per100") : fmtWeight(u.weightG, lang)}</small><b>{price(p, x)}</b><span className={now ? "now" : "later"}>{now ? (x !== "kg" && few <= 3 ? tx("left", { n: few }) : tx("ready")) : i.bake && i.when && !i.ready ? i.when : tx("toOrderSub")}</span></button>;
+          return <button key={x} aria-pressed={x === v} onClick={() => { setPicked(x); setCount(null); }}><b>{tx(kindOf(x))}</b><small>{x === "kg" ? tx("per100") : fmtWeight(u.weightG, lang)}</small><b>{price(p, x)}</b><span className={now ? "now" : "later"}>{!now ? bakeWhen(p) : x === "now" || x === "kg" || few > 3 ? tx("ready") : tx("left", { n: few })}</span></button>;
         })}</div>}
         {c && <><h2 className="ca-h3">{tx("inside")}</h2><p>{l(c.ingredients)}</p>{!!c.allergens.length && <p className="ca-allergy">{tx("allergy", { x: c.allergens.map((a) => tx(a)).join(", ") })}</p>}</>}
       </div>
       <div className="ca-bar">
-        {!v || max < 1
+        {!v || max < step
           ? <button className="ca-btn grey" onClick={() => sheet("fridge")}>{tx("gone")}<small>{tx("chooseOther")}</small></button>
-          : <><Stepper value={n} max={max} label={v === "kg" ? fmtWeight(n * 100, lang) : String(n)} less={() => setCount(Math.max(1, n - 1))} more={() => setCount(n + 1)} />
+          : <><Stepper value={n} max={max} label={v === "kg" ? fmtWeight(n * 100, lang) : String(n)} min={step} less={() => setCount(Math.max(step, n - step))} more={() => setCount(n + step)} />
             <button className="ca-btn" onClick={() => { add(key!, n); showToast(tx("added")); back(); }}>{tx("add")} · {formatPrice(unit!.price * n, lang)}</button></>}
       </div>
     </div>

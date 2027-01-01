@@ -5,7 +5,6 @@ import { useStore } from "@/lib/store";
 import { Photo } from "@/components/ProductCard";
 import { Icon, type IconName } from "@/components/Icon";
 import { SignIn, TgLink } from "@/components/Telegram";
-import { PartnerDashboard } from "@/components/PartnerDashboard";
 import { apiEnabled } from "@/lib/api";
 
 const BENEFITS: { icon: IconName; n: 1 | 2 | 3 | 4 }[] = [
@@ -15,7 +14,7 @@ const BENEFITS: { icon: IconName; n: 1 | 2 | 3 | 4 }[] = [
   { icon: "map", n: 4 },
 ];
 
-/** Partners (bakers) landing. Sign-in uses Telegram; the partner dashboard arrives with the Phase 1 backend. */
+/** Partners (bakers) landing. Everything they do happens in the CakeOut Hamkor app at /partner/, the application too. */
 export default function Providers() {
   const { t, user } = useStore();
   return (
@@ -26,9 +25,17 @@ export default function Providers() {
           <h1>{t("prov_title")}</h1>
           <p className="hero-lead">{t("prov_lead")}</p>
           <div className="actions">
-            <SignIn big label={t("prov_login")} />
-            <TgLink target="group" className="btn ghost">{t("prov_apply")} <Icon name="arrow" size={18} /></TgLink>
-            {apiEnabled && <Link href="/partner/" className="btn ghost">{t("pa_title")} <Icon name="arrow" size={18} /></Link>}
+            {apiEnabled ? (
+              <>
+                <Link href="/partner/" className="btn">{t("prov_apply")} <Icon name="arrow" size={18} /></Link>
+                <Link href="/partner/" className="btn ghost">{t("pa_title")}</Link>
+              </>
+            ) : (
+              <>
+                <SignIn big label={t("prov_login")} />
+                <TgLink target="group" className="btn ghost">{t("prov_apply")} <Icon name="arrow" size={18} /></TgLink>
+              </>
+            )}
           </div>
           {user && !apiEnabled && (
             <div className="signed-note"><Icon name="check" size={18} />{t("prov_signed", { name: user.first_name })}</div>
@@ -38,13 +45,6 @@ export default function Providers() {
           <Photo id="1773578212047-f8f2051f0ff8" alt="" w={720} h={576} priority />
         </div>
       </div>
-
-      {apiEnabled && user && (
-        <section id="dashboard">
-          <div className="section-head"><h2>{t("pd_title")}</h2></div>
-          <PartnerDashboard />
-        </section>
-      )}
 
       <section>
         <div className="benefits">

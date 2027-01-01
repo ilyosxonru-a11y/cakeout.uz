@@ -1,5 +1,5 @@
 // Date labels in the site's languages. Browsers often lack Uzbek locale data, so uz/cy use our own names.
-import type { Lang } from "./data";
+import type { Lang, Readiness } from "./data";
 import { toCyrillic } from "./translit";
 
 const UZ_WD = ["Yak", "Dush", "Sesh", "Chor", "Pay", "Jum", "Shan"];
@@ -21,6 +21,10 @@ export function fmtDay(iso: string, lang: Lang, parts: Part[] = ["weekday", "day
   if (parts.includes("month")) opts.month = "short";
   return d.toLocaleDateString(lang === "en" ? "en-GB" : "ru-RU", opts);
 }
+
+/** "Tomorrow from 10:00"; for a day further away its date: "Mon, 4 Jan from 10:00". */
+export const fmtReady = (r: Readiness, lang: Lang, t: (k: "ready_today" | "ready_tomorrow" | "ready_dayAfter" | "ready_later", v: Record<string, string>) => string) =>
+  t(`ready_${r.key}`, { t: r.time, d: fmtDay(r.day, lang) });
 
 /** Date + time for timestamps like "2026-12-01 19:54:11" (stored in UTC). */
 export function fmtStamp(sqlUtc: string, lang: Lang): string {

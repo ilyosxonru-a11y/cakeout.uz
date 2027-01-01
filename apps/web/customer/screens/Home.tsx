@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { LANGS, photoUrl, pointById, products, type Lang, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { HOME, inType, TYPES, type SectionId } from "../config";
-import { LIVE, useApp, useProducts } from "../state";
+import { canCollect, LIVE, useApp, useProducts } from "../state";
 import { AddButton, Card, Heart, Ico, Pic } from "../ui";
 
 /** One function per section id in config.ts. Return null to show nothing. */
@@ -107,14 +107,14 @@ function Feature({ p, first }: { p: Product; first: boolean }) {
 function ActiveOrder() {
   const { l } = useStore();
   const { orders, tx, go } = useApp();
-  const o = orders?.find((x) => LIVE.includes(x.status));
+  const o = orders?.find(canCollect) ?? orders?.find((x) => LIVE.includes(x.status));
   if (!o) return null;
-  const point = pointById(o.point_id);
+  const point = pointById(o.point_id), ready = canCollect(o);
   return (
     <div className="ca-wrap">
-      <button className={`ca-active ${o.status === "ready" ? "ready" : ""}`} onClick={() => go(o.status === "ready" ? { s: "pickup", id: o.id } : { s: "orders" })}>
-        <Ico n={o.status === "ready" ? "qr" : "orders"} size={28} w={1.9} />
-        <span><b>{tx(o.status === "awaiting_payment" ? "hWait" : o.status === "ready" ? "hReady" : o.status === "preparing" ? "hBake" : "hPaid")}</b><small>№ {o.id}{point ? ` · ${l(point.name)}` : ""}</small></span>
+      <button className={`ca-active ${ready ? "ready" : ""}`} onClick={() => go(ready ? { s: "pickup", id: o.id } : { s: "orders" })}>
+        <Ico n={ready ? "qr" : "orders"} size={28} w={1.9} />
+        <span><b>{tx(o.status === "awaiting_payment" ? "hWait" : o.status === "ready" ? "hReady" : ready ? "hPart" : o.status === "preparing" ? "hBake" : "hPaid")}</b><small>№ {o.id}{point ? ` · ${l(point.name)}` : ""}</small></span>
         <Ico n="right" size={18} w={2.4} />
       </button>
     </div>

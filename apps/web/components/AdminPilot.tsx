@@ -9,10 +9,11 @@ import { loadCatalog, api, ApiError } from "@/lib/api";
 import { regions, type L10n } from "@/lib/data";
 import { useStore } from "@/lib/store";
 import { Icon } from "./Icon";
+import { FridgeSticker } from "./FridgeSticker";
 import type { Key } from "@/lib/i18n";
 
 type Status = { demoCatalog: boolean; demoPayments?: boolean; realPoints: number; realPointsOwned: number; realSuppliers: number; realProducts: number; realStock: number; paidOrders: number };
-type APoint = { id: string; name: L10n; address: L10n | null; region_id: string; kind: "locker" | "kiosk"; lat: number; lng: number; hours: string; cells: number; active: number; is_demo: number; owner_name: string | null };
+type APoint = { id: string; name: L10n; address: L10n | null; region_id: string; kind: "locker" | "kiosk"; lat: number; lng: number; hours: string; cells: number; active: number; is_demo: number; owner_name: string | null; load_code: string | null };
 type Form = { id?: string; nameUz: string; nameRu: string; nameEn: string; addrUz: string; addrRu: string; region: string; kind: "locker" | "kiosk"; lat: string; lng: string; hours: string; cells: string; active: boolean };
 
 const emptyForm = (): Form => ({ nameUz: "", nameRu: "", nameEn: "", addrUz: "", addrRu: "", region: "tashkent", kind: "locker", lat: "", lng: "", hours: "08:00–22:00", cells: "16", active: true });
@@ -24,6 +25,7 @@ export function AdminPilot() {
   const [form, setForm] = useState<Form | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
   const [showDemo, setShowDemo] = useState(false);
+  const [sticker, setSticker] = useState<string | null>(null);
   const load = async () => {
     const [s, p] = await Promise.all([api<Status>("/admin/pilot"), api<APoint[]>("/admin/points")]);
     setSt(s); setPts(p);
@@ -37,6 +39,15 @@ export function AdminPilot() {
     setPointId(null); // the chosen point may have just been hidden
     showToast(on ? t("pl_demo_shown") : t("pl_demo_hidden"));
     await load(); refreshSite();
+  };
+
+  const newCode = async (id: string) => {
+    try {
+      const { code } = await api<{ code: string }>(`/admin/points/${id}/load-code`, { method: "POST" });
+      setPts((all) => (all ?? []).map((p) => (p.id === id ? { ...p, load_code: code } : p)));
+      setSticker(id);
+      showToast(t("stk_done"));
+    } catch (e) { showToast(t(`err_${e instanceof ApiError ? e.code : "x"}` as Key)); }
   };
 
   if (!st || !pts) return null;
@@ -98,10 +109,12 @@ export function AdminPilot() {
               <b>{l(p.name)}</b> {p.is_demo ? <span className="stock-note out">{t("pl_sample")}</span> : null} {!p.active && <span className="stock-note out">{t("pl_off")}</span>}
               <span className="meta" style={{ display: "block" }}>{regionName(p.region_id)} · {p.address ? l(p.address) : ""} · {p.hours} · {p.cells} {t("pl_cells")}{p.owner_name ? ` · ${p.owner_name}` : ` · ${t("pl_no_owner")}`}</span>
             </div>
+            <button className="btn ghost small" aria-expanded={sticker === p.id} onClick={() => (sticker === p.id ? setSticker(null) : p.load_code ? setSticker(p.id) : newCode(p.id))}>{t("stk_open")}</button>
             {!p.is_demo && <button className="btn ghost small" onClick={() => setForm({
               id: p.id, nameUz: p.name.uz, nameRu: p.name.ru ?? "", nameEn: p.name.en ?? "", addrUz: p.address?.uz ?? "", addrRu: p.address?.ru ?? "",
               region: p.region_id, kind: p.kind, lat: String(p.lat), lng: String(p.lng), hours: p.hours, cells: String(p.cells), active: !!p.active,
             })}>{t("edit")}</button>}
+            {sticker === p.id && p.load_code && <FridgeSticker id={p.id} name={l(p.name)} code={p.load_code} renew={() => newCode(p.id)} />}
           </div>
         ))}
       </div>
