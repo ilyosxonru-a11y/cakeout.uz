@@ -42,8 +42,9 @@ production.
 
 **Decision.** A separate staging Worker (`cakeout-api-staging`) with its own D1 database (`cakeout-staging`) and a
 staging website served as static files by a Worker (`cakeout-staging.cakeout-api.workers.dev`,
-config `apps/web/wrangler.staging.jsonc`). Deploy both with `npm run deploy:staging`. Staging never sends Telegram messages
-(`TG_DRY_RUN=1`) and never shares secrets or data with production. Unfinished work is shown there, not on cakeout.uz.
+config `apps/web/wrangler.staging.jsonc`). Deploy both with `npm run deploy:staging`. Staging never shares secrets or data with production. Unfinished work is shown there, not on
+cakeout.uz. Since 1 Jan 2027 it may have a Telegram bot of its own (`npm run test-bot`, which refuses the live bot); `TEST_SITE=1` marks it as the
+test site. Before that it never sent messages (`TG_DRY_RUN=1`, still used for local development).
 
 ## ADR-004 — Branches and releases (2 Dec 2026)
 

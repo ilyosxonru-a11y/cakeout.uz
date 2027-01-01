@@ -43,7 +43,7 @@ Without `NEXT_PUBLIC_API_URL` the website runs in demo mode on bundled sample da
 | | Website | API | Database | Telegram |
 |---|---|---|---|---|
 | Local | localhost | `wrangler dev` | local D1 file | dry run (logged, not sent) |
-| Staging | cakeout-staging.cakeout-api.workers.dev | cakeout-api-staging | `cakeout-staging` | dry run |
+| Staging | cakeout-staging.cakeout-api.workers.dev | cakeout-api-staging | `cakeout-staging` | its own test bot (`npm run test-bot`) |
 | Production | cakeout.uz (GitHub Pages) | cakeout-api | `cakeout` | @CakeOutUzBot |
 
 Deploys: merging to `main` publishes the website. The production API (`npm run deploy` in `apps/api`) and database

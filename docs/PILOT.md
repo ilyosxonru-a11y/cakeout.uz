@@ -42,33 +42,33 @@ Add fridge owners and their payout details on the live site only **after** item 
 
 ## 3. Bringing in a bakery
 
-1. The baker opens @CakeOutUzBot → `/partner` and applies (name, phone, regions).
+1. The baker opens @CakeOutUzBot → `/partner` (or the CakeOut Hamkor app) and applies (name, phone, regions).
 2. Admin approves (Admin → applications).
 3. The baker connects a payout account (bank, or Click/Payme wallet). Nothing is listed before this.
-4. The baker uploads documents (Account → Documents); admin reviews them.
+4. The baker uploads documents (Profile → Documents); admin reviews them.
 5. The baker submits each product: 1–5 photos, description, ingredients, allergens, weight, portions, how it's sold,
    shelf life. **Nothing is sold, baked for CakeOut or loaded before CakeOut approves it.**
-6. The baker invites staff (Account → Team). Staff see orders and stock, never money.
-7. Do one order together from start to finish before real customers.
+6. The baker invites staff (Profile → Staff). Staff see orders and fridges, never money.
+7. The baker sets how many of each cake can be baked a day (Menu) and the days off (Profile).
+8. Do one order together from start to finish before real customers.
 
 Agree with each baker: the daily time for bringing products, the last order time for next-day cakes, who answers the
 phone, and that "Reject" is pressed at once if something can't be made.
 
 ## 4. Loading the fridge
 
-Two different things go in:
+**The usual way: the baker, door by door.** Print the fridge's sticker once (Admin → Pilot → fridges → Stiker) and put it on the
+fridge. Then in CakeOut Hamkor: Map → the fridge → Load → scan the sticker → choose what was brought → one door after another opens.
+Cakes for orders make those orders ready; cakes for sale can be bought and collected at once. See [BAKERY_APP.md](BAKERY_APP.md).
 
-**A. Stock for sale** (portions, cookies, ready desserts): put it in, then partner app → Booking tab → enter how many
-and the best-before → Save. Customers see exactly that number.
-
-**B. Paid orders:**
+**If CakeOut's own staff loads paid orders:**
 1. Operator page (`/operator/`) → choose the fridge → "Orders to load".
 2. Check the packed order against the order number.
 3. Press **Load**: a compartment opens and its number is shown.
 4. Put the order in, close the door. The order becomes *ready* and the customer gets the compartment and code.
 5. Loaded the wrong one? Don't leave it: admin → emergency open, take it out, load again.
 
-Every visit: temperature on the page and by hand, take out expired items ("Collected" in the partner app), wipe up,
+Every visit: temperature on the page and by hand, take out expired items (marked in both apps), wipe up,
 check that every door is closed.
 
 ## 5. What customers are told

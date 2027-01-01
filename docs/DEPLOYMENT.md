@@ -8,7 +8,7 @@ HTTPS is automatic everywhere.
 | | Website | API | Database | Secrets | Telegram |
 |---|---|---|---|---|---|
 | Local | localhost (`next dev` / `out/`) | `wrangler dev` | local file | `apps/api/.dev.vars` (fake) | dry run |
-| Staging | cakeout-staging.cakeout-api.workers.dev | `cakeout-api-staging` | `cakeout-staging` | `wrangler secret put X --env staging` | dry run |
+| Staging | cakeout-staging.cakeout-api.workers.dev | `cakeout-api-staging` | `cakeout-staging` | `wrangler secret put X --env staging` | its own test bot (`npm run test-bot`); until then logged, not sent |
 | Production | cakeout.uz | `cakeout-api` (cakeout-api.cakeout-api.workers.dev) | `cakeout` | `wrangler secret put X` | @CakeOutUzBot |
 
 Production secrets: `BOT_TOKEN`, `SESSION_SECRET`, `WEBHOOK_SECRET`, `ADMIN_TG_IDS`; later `PAYMENT_TOKEN_CLICK` /

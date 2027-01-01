@@ -10,6 +10,7 @@ refund decisions).
 ## Completed
 | Phase | Result | Commit |
 |---|---|---|
+| 13 — Bakery app | CakeOut Hamkor (`apps/web/baker/`, `/partner/`) for Telegram, Android and the browser, replaces the old partner dashboard: accept/decline, baking list, map, **loading door by door** with the fridge's sticker, new cakes by photo, money. Migration 0018: `door_items`, daily limits, days off, closed bakeries, warnings about unanswered orders. The customer app offers ready whole cakes and only days that work. Second Android app `apps/android/hamkor.conf` (camera, gallery, scanner). Test site: sample bakery with made-up customers, and a test bot of its own (`npm run test-bot`). Guide `docs/BAKERY_APP.md`; `e2e-bakery` (86 checks), `e2e-test-bakery` (28) | branch `feature/bakery-app` |
 | 12 — Customer app | One customer app for Telegram, Android and the home page (`apps/web/customer/`, `/app/`), phones first; Admin → **App design** (colours, sections, features, texts, live preview, undo); pickup day for cakes, ratings, sign-in through the bot from outside Telegram (migration 0017); Android app `apps/android/`; guide `docs/CUSTOMER_APP.md`; `e2e-customer-app` (41 checks). **Version 1.1.0 after the owner's test:** Map tab with every fridge, photos instead of drawings, kinds of cake, photo gallery; on the test site 25 more sample products, fridges that are never empty and orders that move on by themselves (`src/testplay.ts`, staging only, `e2e-test-play` 12 checks) | branch `feature/customer-app` |
 | 1 — Technical audit | `docs/TECHNICAL_AUDIT.md`: architecture diagram, inventory, requirement gap table, risks, decision, sequence | `2d0f768` |
 | 11 — Pilot launch preparation | `docs/PILOT.md` (blockers, launch checklist, bakery onboarding, loading, customer sign, refund rules, emergencies, daily list, targets), `PAYMENTS.md`, `LOCKER_HARDWARE.md`, `SYSTEM.md`, generated `API.md`; admin **Pilot results** (`GET /admin/metrics`); customer help page `/help/`; **upgrade test** (live version's data → this version: 15 tables, 301 rows unchanged); `e2e-live` (demo payments off, cart → collected); fixes: public catalog exposed fridge-owner columns, demo/real payment had two switches (now one, on the server), "demo version" footer goes away when samples are hidden, admin page overflowed on phones; tests run in parallel (~25 s) | branch `feature/pilot-launch` |
@@ -70,6 +71,11 @@ refund decisions).
 - D1 `cakeout-staging` (EEUR), Worker `cakeout-api-staging` (own random secrets, `TG_DRY_RUN=1`, `DEMO_PAYMENTS=1`),
   Worker `cakeout-staging` (static website). Production untouched (API not redeployed in Phase 2).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
+
+## Tests (end of Phase 13)
+- 47 unit tests, 21 end-to-end suites (593 checks), upgrade test (36 checks, also from `feature/customer-app`), website builds.
+- Bakery app on an Android 15 test phone: camera, gallery, scanner, back button, start; every screen in four languages from 320 px up.
+- Not tested: a real phone, sign-in inside Telegram (needs the test bot), a real fridge.
 
 ## Tests (end of Phase 11)
 - 36 unit tests, 17 end-to-end suites (426 checks), upgrade test (29 checks), lint 0 errors / 46 warnings, website builds.
@@ -152,6 +158,8 @@ refund decisions).
 - Later: Click/Payme/Uzum merchant accounts + official docs; locker controller, lock and sensor specifications; VPS (only if B).
 
 ## Exact next action
-Ask the owner to approve the release. After a clear yes: merge `feature/customer-app` (it contains `feature/pilot-launch`) into `main` locally, then
+The owner tests the bakery app on staging and connects the test bot. The control app (a phone-friendly admin) comes after that, when the owner says so.
+
+Ask the owner to approve the release. After a clear yes: merge `feature/bakery-app` (it contains `feature/customer-app` and `feature/pilot-launch`) into `main` locally, then
 `npm run release -- --confirm=<commit>` (tests → restore point → database → API → website), check production, push the
 branch and `main`. Then `docs/PILOT.md` §2.

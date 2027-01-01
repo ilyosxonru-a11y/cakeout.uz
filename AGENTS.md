@@ -22,7 +22,8 @@ Read `docs/CakeOut-status.pdf` for the full picture: what's built, what's live, 
 ```
 apps/web/              website + Mini Apps (Next.js 16 static export, React 19, TypeScript)
   app/                 pages: / catalog product cart pay orders points partner owner admin locker providers
-  components/          UI (VariantPicker, QrTicket, PartnerDashboard, AdminRefunds, AdminPilot, …)
+  customer/ baker/ kit/ the customer app, the bakery app, and what they share (docs/CUSTOMER_APP.md, docs/BAKERY_APP.md)
+  components/          UI of the other pages (VariantPicker, QrTicket, AdminRefunds, AdminPilot, …)
   lib/i18n.ts          all texts: uz (Latin), ru, en — Uzbek Cyrillic is generated from uz (lib/translit.ts)
   lib/api.ts           API client; NEXT_PUBLIC_API_URL empty = demo mode on bundled sample data
 apps/api/              server: Cloudflare Worker (Hono) + D1 (SQLite)
@@ -54,7 +55,7 @@ biome.json             lint rules (Biome; ESLint doesn't support TypeScript 7)
 | Area | Files | Owner right now |
 |---|---|---|
 | Server, database, payments, bot, money | `apps/api/**` | Claude |
-| Partner / owner / admin apps | `apps/web/app/{partner,owner,admin,locker}`, `components/Partner*`, `components/Admin*` | Claude |
+| Bakery / owner / admin apps | `apps/web/baker`, `apps/web/app/{partner,owner,admin,locker}`, `components/Admin*` | Claude |
 | Customer pages, design, texts | `apps/web/app/{page.tsx,catalog,product,cart,pay,orders,points,providers}`, other components, `globals.css` | open — ask the owner |
 | Translations | `apps/web/lib/i18n.ts` | shared — add keys, never rename or delete existing ones |
 
@@ -67,8 +68,9 @@ biome.json             lint rules (Biome; ESLint doesn't support TypeScript 7)
   Codex: write the code and the migration, then say in the pull request that a server deploy / migration is needed.
 - If web code depends on new API routes, the server must be deployed **before** the web change is merged.
 - **Staging** (`npm run deploy:staging`): website https://cakeout-staging.cakeout-api.workers.dev, API
-  `cakeout-api-staging`, database `cakeout-staging`. Separate secrets, no Telegram messages. Show unfinished work
-  there, never on cakeout.uz. Staging test logins need the key in `apps/api/.staging.local` (git-ignored).
+  `cakeout-api-staging`, database `cakeout-staging`. Separate secrets; Telegram only through its own test bot
+  (`npm run test-bot`), never the live one. Show unfinished work there, never on cakeout.uz. Staging test logins
+  need the key in `apps/api/.staging.local` (git-ignored).
 - Don't run `wrangler pages …` inside `apps/web`: Wrangler auto-converts the Next.js app to OpenNext and edits files.
 
 ## 5. Database migrations
