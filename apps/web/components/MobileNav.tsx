@@ -10,6 +10,7 @@ import type { Key } from "@/lib/i18n";
 const TABS: { href: string; icon: IconName; label: Key | "home" }[] = [
   { href: "/", icon: "star", label: "home" },
   { href: "/?s=catalog", icon: "chef", label: "nav_catalog" },
+  { href: "/?s=map", icon: "map", label: "nav_points" },
   { href: "/?s=orders", icon: "ticket", label: "my_orders" },
   { href: "/?s=cart", icon: "cart", label: "nav_cart" },
 ];

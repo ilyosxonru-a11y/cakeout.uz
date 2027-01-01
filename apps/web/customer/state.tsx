@@ -8,10 +8,10 @@ import { fmtWeight, needsStock, unitOf, unitsLeft, variantsOf, type Variant } fr
 import { useStore } from "@/lib/store";
 import { inMiniApp, openTelegram } from "@/lib/telegram";
 import { useRouter } from "next/navigation";
-import { FEATURES, merge, type Config, type FeatureId, type Saved } from "./config";
+import { FEATURES, merge, TYPES, type Config, type FeatureId, type Saved } from "./config";
 import { TEXTS, type TextKey } from "./texts";
 
-export type Screen = "home" | "catalog" | "cart" | "orders" | "profile" | "product" | "pickup";
+export type Screen = "home" | "catalog" | "map" | "cart" | "orders" | "profile" | "product" | "pickup";
 export type Sheet = "fridge" | "signin" | "pay";
 export type Nav = { s: Screen; id?: string; v?: string; cat?: string; sheet?: Sheet };
 export type Order = ApiOrder & { pickup_date?: string | null; rating?: number | null };
@@ -30,7 +30,7 @@ type App = {
 const Ctx = createContext<App | null>(null);
 export const useApp = () => { const a = useContext(Ctx); if (!a) throw new Error("useApp outside AppProvider"); return a; };
 
-const SCREENS: Screen[] = ["home", "catalog", "cart", "orders", "profile", "product", "pickup"];
+const SCREENS: Screen[] = ["home", "catalog", "map", "cart", "orders", "profile", "product", "pickup"];
 const readNav = (): Nav => {
   const q = new URLSearchParams(window.location.search), s = q.get("s") as Screen;
   const get = (k: string) => q.get(k) ?? undefined;
@@ -43,7 +43,7 @@ const urlOf = (n: Nav) => {
 };
 export const isWide = () => window.matchMedia("(min-width: 641px)").matches;
 /** On a computer the website keeps its own wide pages for everything past the home page. */
-const sitePage = (n: Nav) => (n.s === "product" && n.id ? productHref(n.id) : n.s === "catalog" ? `/catalog/${n.cat && n.cat !== "ready" ? `?cat=${n.cat}` : ""}` : n.s === "pickup" ? "/orders/" : `/${n.s}/`);
+const sitePage = (n: Nav) => (n.s === "product" && n.id ? productHref(n.id) : n.s === "map" ? "/points/" : n.s === "catalog" ? `/catalog/${TYPES.find((t) => t.id === n.cat)?.cat ? `?cat=${n.cat}` : ""}` : n.s === "pickup" ? "/orders/" : `/${n.s}/`);
 export const openLink = (url: string) => { if (inAndroidApp()) window.location.href = url; else openTelegram(url); };
 /** Inside our Android app (its web view adds this name). */
 export const inAndroidApp = () => typeof navigator !== "undefined" && /CakeOutApp\//.test(navigator.userAgent);
@@ -118,7 +118,7 @@ export function AppProvider({ website, children }: { website: boolean; children:
   }, []);
   useEffect(() => { if (apiEnabled && signedIn) loadOrders(); else setOrders(null); }, [signedIn, loadOrders]);
   const waiting = !!orders?.some((o) => LIVE.includes(o.status));
-  const fast = nav.s === "pickup" || nav.sheet === "pay";
+  const fast = nav.s === "pickup" || nav.sheet === "pay" || testLogin; // test orders move on within seconds
   useEffect(() => {
     if (!signedIn || !waiting) return;
     const tick = () => { if (!document.hidden) loadOrders(); };

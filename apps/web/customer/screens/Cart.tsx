@@ -8,7 +8,7 @@ import { fmtDay } from "@/lib/dates";
 import { fmtWeight, needsStock, parseKey, unitOf } from "@/lib/sale";
 import { useStore } from "@/lib/store";
 import { bakeDays, dayIn, openLink, useApp, useProducts } from "../state";
-import { Pic, Stepper, Title } from "../ui";
+import { Ico, Pic, Stepper, Title } from "../ui";
 
 const METHODS = [["click", "Click"], ["payme", "Payme"], ["uzum", "Uzum"]] as const;
 
@@ -39,7 +39,7 @@ export function Cart() {
   });
   if (!lines.length) return (
     <div className="ca-screen"><Title>{tx("cart")}</Title>
-      <div className="ca-empty"><div className="ca-emptyfridge"><i /><i /></div><p>{tx(catalogStatus === "loading" ? "loading" : "cartEmpty")}</p><button className="ca-btn" onClick={() => go({ s: "home" })}>{tx("openFridge")}</button></div>
+      <div className="ca-empty"><span className="ca-bigico"><Ico n="cart" size={44} w={1.6} /></span><p>{tx(catalogStatus === "loading" ? "loading" : "cartEmpty")}</p><button className="ca-btn" onClick={() => go({ s: "home" })}>{tx("openFridge")}</button></div>
     </div>
   );
 

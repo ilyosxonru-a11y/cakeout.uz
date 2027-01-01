@@ -20,6 +20,7 @@ import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./ref
 import { cleanConfig, readConfig, saveConfig, undoConfig } from "./appconfig";
 import { pollLogin, startLogin } from "./applogin";
 import { earliestPickup, MAX_PICKUP_DAYS, validPickupDate } from "./pickup";
+import { playOrders, restockTestFridges } from "./testplay";
 import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
 import { cancelOrder, needsStock, openableStatuses, putBackStock, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
 import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, releaseCredential, issueCredential, pruneRateLimits, SCAN_FAIL_DAY_LIMIT, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
@@ -435,6 +436,7 @@ app.post("/orders/:id/demo-fail", requireUser(), async (c) => {
 
 app.get("/orders", requireUser(), async (c) => {
   const u = c.get("user");
+  await playOrders(c.env, u.tg_id); // test site only
   const { results: orders } = await c.env.DB.prepare(`SELECT * FROM orders WHERE user_tg_id = ? ORDER BY created_at DESC LIMIT 50`).bind(u.tg_id).all<Record<string, unknown>>();
   const { results: items } = await c.env.DB.prepare(
     `SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.user_tg_id = ?`,
@@ -1363,6 +1365,7 @@ export default {
   // Hourly (see wrangler.toml [triggers]): freshness reminders; daily at 01:00 UTC also rent rows.
   async scheduled(event: ScheduledController, env: Env) {
     if (event.cron === "0 1 * * *") await ensureRent(env);
+    await restockTestFridges(env); // test site only
     await checkFreshness(env);
     await pruneRateLimits(env);
     await releaseStale(env); // unpaid orders past their 30-minute hold give stock back even with no traffic

@@ -41,6 +41,7 @@ export function Orders() {
         <h2>{tx(expired ? "hExpired" : wait ? "hWait" : o.status === "ready" ? "hReady" : o.status === "preparing" ? "hBake" : "hPaid")}</h2>
         <p>{expired ? tx("hExpiredSub") : <>{point && l(point.name)}{o.pickup_date ? ` · ${tx("forDay", { d: fmtDay(o.pickup_date, lang) })}` : ""}{wait && o.hold_expires_at ? ` · ${tx("payBy", { t: time(o.hold_expires_at) })}` : ""}</>}</p>
         {!wait && !expired && <div className="ca-steps">{(["s0", "s1", "s2", "s3"] as const).filter((s) => baking || s !== "s1" || step === 1).map((s) => { const i = Number(s[1]); return <span key={s} className={`${i <= step ? "done" : ""} ${i === step ? "now" : ""}`}>{tx(s)}</span>; })}</div>}
+        <div className="ca-thumbs">{o.items.slice(0, 5).map((i) => { const p = productById(i.product_id); return p && <Pic key={`${i.product_id}|${i.variant}`} p={p} size={140} />; })}</div>
         <p className="what">№ {o.id} · {words(o)} · <b>{formatPrice(o.total, lang)}</b></p>
         {wait ? <><button className="ca-btn" onClick={() => (o.pay?.demo ? sheet("pay", o.id) : o.pay && openLink(o.pay.payUrl))}>{tx("payBtn")}</button><button className="ca-textbtn" onClick={() => cancel(o)}>{tx("cancel")}</button></>
           : o.qr || o.pickup_state === "used" ? <button className="ca-btn" onClick={() => go({ s: "pickup", id: o.id })}>{tx("openDoor")}</button> : null}
@@ -57,7 +58,7 @@ export function Orders() {
       {orders && !orders.length && <div className="ca-empty"><p>{tx("noOrders")}</p><button className="ca-btn" onClick={() => go({ s: "home" })}>{tx("openFridge")}</button></div>}
       {!!old.length && <h2 className="ca-h3">{tx("past")}</h2>}
       {old.map((o) => (
-        <div key={o.id} className="ca-past"><div><b>{words(o)}</b><small>{fmtStamp(o.created_at, lang)} · {o.status === "cancelled" ? tx("cancelled") : o.status === "refunded" ? tx("refunded") : formatPrice(o.total, lang)}</small>{on("rating") && o.status === "picked_up" && <Stars o={o} small />}</div>
+        <div key={o.id} className="ca-past">{productById(o.items[0]?.product_id) && <span className="thumb"><Pic p={productById(o.items[0].product_id)!} size={140} /></span>}<div><b>{words(o)}</b><small>{fmtStamp(o.created_at, lang)} · {o.status === "cancelled" ? tx("cancelled") : o.status === "refunded" ? tx("refunded") : formatPrice(o.total, lang)}</small>{on("rating") && o.status === "picked_up" && <Stars o={o} small />}</div>
           {on("reorder") && <button className="ca-small" onClick={() => again(o)}>{tx("again")}</button>}</div>
       ))}
     </div>
@@ -97,7 +98,7 @@ export function Pickup() {
     return <div className="ca-done">{p && <Pic p={p} size={700} />}<h1>{tx("enjoy")}</h1>{on("rating") && <Stars o={o} />}<button className="ca-btn" onClick={() => go({ s: "home" })}>{tx("toHome")}</button></div>;
   }
   const point = pointById(o.point_id), open = o.pickup_state === "used", mine = Number(o.cell?.match(/\d+/)?.[0] ?? 0);
-  const size = Math.min(24, Math.max(12, mine, point?.cells ?? 12));
+  const size = Math.max(12, mine, Math.min(24, point?.cells ?? 12));
   const door = async (action: "open" | "close") => { setBusy(true); await api(`/orders/${o.id}/demo-door`, { body: { action } }).catch(() => showToast(tx("error"))); await loadOrders(); setBusy(false); };
   return (
     <div className="ca-pickup">

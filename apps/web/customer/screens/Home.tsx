@@ -2,16 +2,15 @@
 
 // The home page: a list of sections. Their order and on/off come from the design config.
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { categories, LANGS, pointById, products, type Lang, type Product } from "@/lib/data";
-import { cartKey } from "@/lib/sale";
+import { useState, type ReactNode } from "react";
+import { LANGS, photoUrl, pointById, products, type Lang, type Product } from "@/lib/data";
 import { useStore } from "@/lib/store";
-import { HOME, type SectionId } from "../config";
+import { HOME, inType, TYPES, type SectionId } from "../config";
 import { LIVE, useApp, useProducts } from "../state";
-import { Ico, Pic } from "../ui";
+import { AddButton, Card, Heart, Ico, Pic } from "../ui";
 
 /** One function per section id in config.ts. Return null to show nothing. */
-const SECTIONS: Record<SectionId, () => ReactNode> = { notice: Notice, fridge: Fridge, order: ActiveOrder, cakes: Cakes, categories: Categories, favourites: Favourites, how: How, partner: Partner };
+const SECTIONS: Record<SectionId, () => ReactNode> = { notice: Notice, categories: Types, fridge: Fridge, order: ActiveOrder, cakes: Cakes, more: More, favourites: Favourites, how: How, partner: Partner };
 
 export function Home() {
   const { cfg, site } = useApp();
@@ -25,28 +24,24 @@ export function Home() {
 }
 
 function TopBar() {
-  const { l, lang, setLang, pointId } = useStore();
+  const { l, lang, setLang, user } = useStore();
   const { on, tx, go, sheet, fridgeId, site } = useApp();
   const point = pointById(fridgeId);
   return (
-    <div className="ca-top">
+    <header className="ca-top">
       <div className="ca-wrap">
-        {site && (
-          <div className="ca-brandrow">
-            <b>CakeOut</b>
-            <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Til / Язык / Language">{LANGS.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-          </div>
-        )}
         <div className="ca-toprow">
-          <button className="ca-fridgebtn" onClick={() => sheet("fridge")}>
-            <Ico n="pin" w={1.9} />
-            <span><b>{point ? l(point.name) : tx("loading")}</b><small>{pointId ? point?.hours : tx("pickFridge")}</small></span>
+          <button className="ca-place" onClick={() => sheet("fridge")}>
+            <span className="dot"><Ico n="pin" size={20} /></span>
+            <span><small>{tx("where")}</small><b>{point ? l(point.name) : tx("loading")}</b></span>
             <Ico n="down" size={18} w={2.4} />
           </button>
-          {on("search") && <button className="ca-topicon" aria-label={tx("search")} onClick={() => go({ s: "catalog" })}><Ico n="search" /></button>}
+          {site && <select value={lang} onChange={(e) => setLang(e.target.value as Lang)} aria-label="Til / Язык / Language">{LANGS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>}
+          <button className="ca-avatar" aria-label={tx("profile")} onClick={() => go({ s: "profile" })}>{user?.photo_url ? <img src={user.photo_url} alt="" /> : user ? user.first_name[0] : <Ico n="profile" size={22} />}</button>
         </div>
+        {on("search") && <button className="ca-find" onClick={() => go({ s: "catalog", v: "search" })}><Ico n="search" size={21} /><span>{tx("searchHint")}</span></button>}
       </div>
-    </div>
+    </header>
   );
 }
 
@@ -55,56 +50,56 @@ function Notice() {
   const { cfg } = useApp();
   if (!cfg.notice.on || !cfg.notice.text.uz) return null;
   const { uz, ru, en } = cfg.notice.text;
-  return <div className="ca-notice" role="status"><div className="ca-wrap">{l({ uz, ru: ru || uz, en: en || uz })}</div></div>;
+  return <div className="ca-wrap"><div className="ca-notice" role="status">{l({ uz, ru: ru || uz, en: en || uz })}</div></div>;
 }
 
-const PLACES = ["a", "b", "c", "d", "e", "f"];
-/** What stands on the shelves. Nothing ready in this fridge: cakes to order instead, so customers never open an empty one. */
+/** Kinds of cake, as round photos. Only kinds that exist in the catalog are shown. */
+function Types() {
+  const { l, catalogStatus } = useStore();
+  const { tx, go } = useApp();
+  if (catalogStatus === "error") return null;
+  return (
+    <section className="ca-types" aria-label={tx("sections")}>{TYPES.filter((t) => catalogStatus === "loading" || products.some((p) => inType(p, t.id))).map((t) => (
+      <button key={t.id} onClick={() => go({ s: "catalog", cat: t.id })}><img src={photoUrl(t.photo, 160, 160)} alt="" width={68} height={68} /><span>{l(t.label)}</span></button>
+    ))}</section>
+  );
+}
+
+/** What is in the chosen fridge, most popular first. Nothing ready there: cakes to order instead, so nobody opens an empty one. */
 function useShelves() {
   const { info } = useProducts();
-  const ready = products.filter((p) => info(p).ready).sort((a, b) => Number(b.rating ?? 0) - Number(a.rating ?? 0));
-  return ready.length ? { list: ready, toOrder: false } : { list: products.filter((p) => info(p).bake), toOrder: true };
+  const ready = products.filter((p) => info(p).ready);
+  // Cakes first, one sweet after every third, so the first cards show variety.
+  const cakes = ready.filter((p) => p.category === "cakes"), rest = ready.filter((p) => p.category !== "cakes"), list: Product[] = [];
+  while (cakes.length || rest.length) list.push(...cakes.splice(0, 3), ...rest.splice(0, cakes.length ? 1 : rest.length));
+  return ready.length ? { list: list.sort((a, b) => Number(b.rating ?? 0) - Number(a.rating ?? 0)), toOrder: false } : { list: products.filter((p) => info(p).bake), toOrder: true };
 }
+const FEATURED = 6;
 
 function Fridge() {
   const { catalogStatus, retryCatalog } = useStore();
   const { tx, go, sheet } = useApp();
-  const shelves = useShelves();
-  const loading = catalogStatus === "loading", failed = catalogStatus === "error";
-  const inside = loading || failed ? [] : shelves.list.slice(0, 6), toOrder = !!inside.length && shelves.toOrder;
+  const { list, toOrder } = useShelves();
+  if (catalogStatus === "error") return <section className="ca-sec ca-wrap"><div className="ca-empty"><p>{tx("offline")}</p><button className="ca-btn" onClick={retryCatalog}>{tx("retry")}</button></div></section>;
+  const loading = catalogStatus === "loading";
   return (
-    <section className="ca-fridge">
-      <div className="ca-wrap">
-        <div className="ca-headrow"><h1 className="ca-h1">{tx(toOrder ? "toOrder" : "inFridge")}</h1><button onClick={() => go({ s: "catalog", cat: toOrder ? undefined : "ready" })}>{tx("all")}</button></div>
-        {toOrder && <p className="ca-fnote">{tx("fridgeEmpty")} {tx("toOrderSub")}.</p>}
-        <div className="ca-case">
-          <div className={`ca-glass ${inside.length && inside.length <= 3 ? "one" : ""}`}>
-            {failed ? <div className="ca-fempty"><p>{tx("offline")}</p><button className="ca-btn" onClick={retryCatalog}>{tx("retry")}</button></div>
-              : !loading && !inside.length ? <div className="ca-fempty"><p>{tx("fridgeEmpty")}</p><button className="ca-btn" onClick={() => sheet("fridge")}>{tx("otherFridge")}</button></div>
-              : PLACES.map((k, i) => <ShelfPlace key={inside[i]?.id ?? k} p={inside[i]} />)}
-          </div>
-        </div>
-      </div>
+    <section className="ca-sec first">
+      <div className="ca-wrap ca-headrow"><div><h1 className="ca-h1">{tx(toOrder && !loading ? "toOrder" : "inFridge")}</h1>{toOrder && !loading && <p className="ca-sub">{tx("toOrderSub")}</p>}</div>
+        <button onClick={() => go({ s: "catalog", cat: toOrder ? undefined : "ready" })}>{tx("all")}</button></div>
+      {!loading && !list.length ? <div className="ca-empty"><p>{tx("fridgeEmpty")}</p><button className="ca-btn" onClick={() => sheet("fridge")}>{tx("otherFridge")}</button></div>
+        : <div key={list[0]?.id} className="ca-strip">{loading ? [1, 2, 3].map((n) => <div key={n} className="ca-feat wait" />) : list.slice(0, FEATURED).map((p, n) => <Feature key={p.id} p={p} first={n < 2} />)}</div>}
     </section>
   );
 }
 
-function ShelfPlace({ p }: { p?: Product }) {
-  const { cart, add } = useStore();
+function Feature({ p, first }: { p: Product; first: boolean }) {
   const { tx, go } = useApp();
-  const { info, left } = useProducts();
-  if (!p) return <div className="ca-place"><span className="ca-stand" /><span className="ca-ledge" /><span className="ca-tag" /></div>;
-  const i = info(p), key = cartKey(p.id, i.v), have = cart[key] ?? 0;
-  const open = () => go({ s: "product", id: p.id, v: i.v });
+  const { info } = useProducts();
+  const i = info(p);
   return (
-    <div className="ca-place">
-      <button className="ca-item" onClick={open}>
-        <span className="ca-stand"><Pic p={p} size={260} shelf /></span>
-        <span className="ca-ledge" />
-        <span className="ca-tag"><span>{i.name}</span><b>{i.price.replace(/\s*(so['‘’ʻ]m|сўм|сум|UZS)\s*/i, "")}</b></span>
-      </button>
-      {/* By-weight sweets need an amount first, so they open instead. */}
-      <button className={`ca-plus ${have ? "on" : ""}`} aria-label={`${tx("add")}: ${i.name}`} disabled={have >= left(p, i.v)} onClick={() => (i.v === "kg" ? open() : add(key))}><span>{have && i.v !== "kg" ? have : "+"}</span></button>
+    <div className="ca-feat">
+      <button className="open" onClick={() => go({ s: "product", id: p.id, v: i.v })}><Pic p={p} size={700} tall first={first} /><span className="txt"><small>{i.ready && i.v === "portion" ? tx(i.v) : i.when}</small><b>{i.name}</b><em>{i.price}</em></span></button>
+      <Heart id={p.id} name={i.name} /><AddButton p={p} />
     </div>
   );
 }
@@ -117,8 +112,8 @@ function ActiveOrder() {
   const point = pointById(o.point_id);
   return (
     <div className="ca-wrap">
-      <button className={`ca-active ${o.qr ? "ready" : ""}`} onClick={() => go(o.qr ? { s: "pickup", id: o.id } : { s: "orders" })}>
-        <Ico n={o.qr ? "qr" : "orders"} size={28} w={1.9} />
+      <button className={`ca-active ${o.status === "ready" ? "ready" : ""}`} onClick={() => go(o.status === "ready" ? { s: "pickup", id: o.id } : { s: "orders" })}>
+        <Ico n={o.status === "ready" ? "qr" : "orders"} size={28} w={1.9} />
         <span><b>{tx(o.status === "awaiting_payment" ? "hWait" : o.status === "ready" ? "hReady" : o.status === "preparing" ? "hBake" : "hPaid")}</b><small>№ {o.id}{point ? ` · ${l(point.name)}` : ""}</small></span>
         <Ico n="right" size={18} w={2.4} />
       </button>
@@ -130,7 +125,7 @@ const Strip = ({ title, sub, list, open, line }: { title: string; sub?: string; 
   <section className="ca-sec">
     <div className="ca-wrap"><h2 className="ca-h2">{title}</h2>{sub && <p className="ca-sub">{sub}</p>}</div>
     <div className="ca-strip">{list.map((p) => { const [name, mid, price] = line(p); return (
-      <button key={p.id} className="ca-cake" onClick={() => open(p)}><Pic p={p} size={480} /><span><b>{name}</b><small>{mid}</small><b>{price}</b></span></button>
+      <button key={p.id} className="ca-cake" onClick={() => open(p)}><Pic p={p} size={480} last /><span><b>{name}</b><small>{mid}</small><b>{price}</b></span></button>
     ); })}</div>
   </section>
 );
@@ -141,8 +136,26 @@ function Cakes() {
   const { info, price } = useProducts();
   const shelves = useShelves();
   if (catalogStatus === "loading" || catalogStatus === "error") return null;
-  if (shelves.toOrder && cfg.home.some((h) => h.id === "fridge" && h.on)) return null; // already on the shelves
-  return <Strip title={tx("toOrder")} sub={tx("toOrderSub")} list={products.filter((p) => info(p).bake).slice(0, 10)} open={(p) => go({ s: "product", id: p.id, v: "whole" })} line={(p) => [info(p).name, info(p).baker, price(p, "whole")]} />;
+  if (shelves.toOrder && cfg.home.some((h) => h.id === "fridge" && h.on)) return null; // already shown above
+  const top = shelves.list.slice(0, FEATURED); // the first photos there are already on the page
+  return <Strip title={tx("toOrder")} sub={tx("toOrderSub")} list={products.filter((p) => info(p).bake).sort((a, b) => Number(top.includes(a)) - Number(top.includes(b))).slice(0, 14)} open={(p) => go({ s: "product", id: p.id, v: "whole" })} line={(p) => [info(p).name, info(p).baker, price(p, "whole")]} />;
+}
+
+/** Everything else in this fridge, two in a row. */
+function More() {
+  const { catalogStatus } = useStore();
+  const { cfg, tx } = useApp();
+  const { list, toOrder } = useShelves();
+  const rest = cfg.home.some((h) => h.id === "fridge" && h.on) ? list.slice(FEATURED) : list;
+  const [n, setN] = useState(12);
+  if (catalogStatus === "loading" || catalogStatus === "error" || toOrder || !rest.length) return null;
+  return (
+    <section className="ca-sec ca-wrap">
+      <h2 className="ca-h2">{tx("moreHere")}</h2>
+      <div className="ca-grid">{rest.slice(0, n).map((p) => <Card key={p.id} p={p} />)}</div>
+      {rest.length > n && <button className="ca-btn soft" onClick={() => setN(n + 12)}>{tx("showMore")}</button>}
+    </section>
+  );
 }
 
 function Favourites() {
@@ -150,21 +163,6 @@ function Favourites() {
   const { info } = useProducts();
   if (!on("favourites")) return null;
   return <Strip title={tx("favs")} list={products.filter((p) => favs.includes(p.id))} open={(p) => go({ s: "product", id: p.id })} line={(p) => [info(p).name, info(p).when, info(p).price]} />;
-}
-
-function Categories() {
-  const { l, catalogStatus } = useStore();
-  const { tx, go } = useApp();
-  if (catalogStatus === "loading" || catalogStatus === "error") return null;
-  return (
-    <section className="ca-sec ca-wrap">
-      <h2 className="ca-h2">{tx("sections")}</h2>
-      <div className="ca-cats">{categories.map((c) => {
-        const first = products.find((p) => p.category === c.id);
-        return first && <button key={c.id} onClick={() => go({ s: "catalog", cat: c.id })}><Pic p={first} size={300} /><b>{l(c.name)}</b></button>;
-      })}</div>
-    </section>
-  );
 }
 
 function How() {

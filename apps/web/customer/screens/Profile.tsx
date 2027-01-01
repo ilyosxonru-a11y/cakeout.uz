@@ -10,7 +10,7 @@ import { Ico, Pic, Title } from "../ui";
 
 export function Profile() {
   const { l, lang, setLang, user, signOut } = useStore();
-  const { on, tx, go, sheet, favs, fridgeId } = useApp();
+  const { on, tx, go, back, sheet, favs, fridgeId } = useApp();
   const { info } = useProducts();
   const point = pointById(fridgeId), liked = products.filter((p) => favs.includes(p.id));
   const choose = (id: Lang) => {
@@ -19,7 +19,7 @@ export function Profile() {
   };
   return (
     <div className="ca-screen">
-      <Title>{tx("profile")}</Title>
+      <div className="ca-backrow"><button className="ca-round" aria-label={tx("back")} onClick={back}><Ico n="back" size={22} w={2.4} /></button><Title>{tx("profile")}</Title></div>
       <div className="ca-me">{user?.photo_url ? <img src={user.photo_url} alt="" /> : <i>{user?.first_name[0] ?? "?"}</i>}<div><b>{user?.first_name ?? tx("guest")}</b><small>{tx(user ? "tgUser" : "guestSub")}</small></div></div>
       {!user && <button className="ca-btn tg" onClick={() => sheet("signin")}>{tx("signIn")}</button>}
       <h2 className="ca-h3">{tx("lang")}</h2>

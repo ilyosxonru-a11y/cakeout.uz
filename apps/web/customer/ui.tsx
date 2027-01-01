@@ -3,33 +3,47 @@
 // Small building blocks used by every screen.
 import { useEffect, useState, type ReactNode } from "react";
 import { photoUrl, type Product } from "@/lib/data";
-import { useApp } from "./state";
-import cheesecake from "./art/cheesecake.svg";
-import cookies from "./art/cookies.svg";
-import eclairs from "./art/eclairs.svg";
-import halva from "./art/halva.svg";
-import medovik from "./art/medovik.svg";
-import napoleon from "./art/napoleon.svg";
-import pashmak from "./art/pashmak.svg";
-import redvelvet from "./art/redvelvet.svg";
-import tiramisu from "./art/tiramisu.svg";
+import { cartKey } from "@/lib/sale";
+import { useStore } from "@/lib/store";
+import { useApp, useProducts } from "./state";
 
-// Drawings exist for the sample catalog only; real bakers' products always show their own photos.
-const ART: Record<string, [{ src: string }, string]> = {
-  "red-velvet": [redvelvet, "#ffc2cf"], tiramisu: [tiramisu, "#f0cfae"], cheesecake: [cheesecake, "#ffe08f"], eclairs: [eclairs, "#cfe3f2"], "choco-cookie": [cookies, "#f7c9a0"],
-  "oat-cookie": [cookies, "#ead9b8"], halva: [halva, "#d3e3b4"], napoleon: [napoleon, "#ffd983"], medovik: [medovik, "#ffbf73"], "honey-cake-smk": [medovik, "#ffd1a3"], pashmak: [pashmak, "#e6d5f0"],
-};
+export const photosOf = (p: Product) => (p.photos?.length ? p.photos : [p.photo]);
 
-/** A product picture filling its box: the sample's drawing on its colour, or the baker's photo. `shelf` leaves the background out. */
-export function Pic({ p, size = 400, shelf, alt = "" }: { p: Product; size?: number; shelf?: boolean; alt?: string }) {
-  const { on } = useApp();
+/** A product photo filling its box. `n` = which photo, `last` = the last one (often the whole cake), `tall` = upright,
+ *  `first` = on screen straight away, so it loads before the others. Big photos show a light preview until they arrive. */
+export function Pic({ p, size = 400, n = 0, last, tall, first, alt = "" }: { p: Product; size?: number; n?: number; last?: boolean; tall?: boolean; first?: boolean; alt?: string }) {
   const [bad, setBad] = useState(false);
-  const art = on("drawings") ? ART[p.id] : undefined;
-  if (art) return <span className="ca-pic art" style={shelf ? undefined : { background: art[1] }}><img src={art[0].src} alt={alt} /></span>;
+  const all = photosOf(p), photo = all[last ? all.length - 1 : n] ?? p.photo;
+  // Upright: a 40-pixel blur. Product page: the photo from the list, which the phone usually has already. Uploads have one size only.
+  const preview = size < 700 || bad || /^(ph_|http)/.test(photo) ? "" : tall ? `${photoUrl(photo, 40, 48)}&blur=30` : photoUrl(photo, 400, 360);
   return (
-    <span className="ca-pic photo" style={{ background: `hsl(${p.hue} 60% 88%)` }}>
-      {!bad && <img src={photoUrl(p.photo, size, Math.round(size * 0.84))} alt={alt} loading="lazy" decoding="async" onError={() => setBad(true)} />}
+    <span className={`ca-pic ${tall ? "tall" : ""}`} style={preview ? { backgroundImage: `url("${preview}")` } : undefined}>
+      {bad ? <i>{p.emoji}</i> : <img src={photoUrl(photo, size, Math.round(size * (tall ? 1.2 : 0.9)))} alt={alt} loading={first ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} decoding="async" onError={() => setBad(true)} />}
     </span>
+  );
+}
+
+/** "+" on a photo: one tap puts the usual choice (a slice if there is one) into the cart. Shows how many are in it. */
+export function AddButton({ p }: { p: Product }) {
+  const { add, cart, showToast } = useStore();
+  const { tx } = useApp();
+  const { info, left } = useProducts();
+  const i = info(p), v = i.v;
+  if (i.gone || !v) return null;
+  const key = cartKey(p.id, v), n = cart[key] ?? 0, step = v === "kg" ? 3 : 1;
+  return <button className={`ca-add ${n ? "on" : ""}`} disabled={left(p, v) - n < step || n + step > 99} aria-label={`${tx("add")}: ${i.name}, ${tx(v)}`} onClick={() => { add(key, step); showToast(tx("added")); }}>{n && v !== "kg" ? n : n ? "✓" : "+"}</button>;
+}
+
+/** A product in a two-column list. */
+export function Card({ p }: { p: Product }) {
+  const { tx, go } = useApp();
+  const { info } = useProducts();
+  const i = info(p);
+  return (
+    <div className="ca-card">
+      <button className="open" onClick={() => go({ s: "product", id: p.id, v: i.v })}><Pic p={p} /><b className="name">{i.name}</b><span className={i.ready ? "now" : "later"}>{i.ready && i.v && i.v !== "whole" ? `${tx("ready")} · ${tx(i.v)}` : i.when}</span><b className="price">{i.price}</b></button>
+      <Heart id={p.id} name={i.name} /><AddButton p={p} />
+    </div>
   );
 }
 
@@ -38,6 +52,7 @@ const PATHS = {
   orders: "M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4zM10 10h4M10 14h4", profile: "M12 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5c0-4 3.5-5.500 7.5-5.500s7.5 1.500 7.5 5.500z",
   pin: "M12 21s-7-6.200-7-11.500a7 7 0 0 1 14 0C19 14.800 12 21 12 21zM12 12a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z", down: "M6 9l6 6 6-6", right: "M9 6l6 6-6 6", back: "M15 5l-7 7 7 7",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5", heart: "M12 20S4 15 4 9.200A4.300 4.300 0 0 1 12 7a4.300 4.300 0 0 1 8 2.200C20 15 12 20 12 20z",
+  route: "M21 3L3 10.500l7 3.500 3.500 7z",
   star: "M12 3.600l2.600 5.300 5.800.8-4.200 4.100 1 5.800L12 16.900l-5.200 2.700 1-5.800-4.200-4.100 5.800-.8z", qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 20h2",
 };
 export type IcoName = keyof typeof PATHS;

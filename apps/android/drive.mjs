@@ -36,14 +36,22 @@ const shot = async (name) => { if (shots) { await wait(700); writeFileSync(join(
 console.log(`App: ${(await js("navigator.userAgent")).match(/CakeOutApp\S*/)?.[0]}`);
 await js(`localStorage.removeItem("co.token"),localStorage.removeItem("co.user"),localStorage.removeItem("co.cart"),localStorage.setItem("co.lang",'"uz"'),location.replace("/app/")`);
 await wait(2500);
-await until("home shows cakes", `document.querySelectorAll(".ca-item").length>0`);
+await until("home shows cakes", `document.querySelectorAll(".ca-feat .open").length>0`);
 await shot("a");
-await js(`document.querySelector(".ca-item").click()`);
+await press("Xarita", `document.querySelector(".ca-tabs")`);
+await until("the map shows every fridge with more than 10 kinds", `(()=>{const n=[...document.querySelectorAll(".ca-pin b")].map(x=>Number(x.textContent));return n.length>=8&&n.every(x=>x>10)})()`);
+await shot("map");
+await press("Samarqand", `document.querySelector(".ca-map")`);
+await js(`document.querySelector('[data-id="smk-registan"] .ca-btn').click()`);
+await until("the chosen fridge is remembered", `localStorage.getItem("co.point")==='"smk-registan"'`);
+await until("that fridge is open", `document.querySelectorAll(".ca-feat .open").length>0`);
+await js(`document.querySelector(".ca-feat .open").click()`);
 await press("Savatga ·");
 await press("Savat", `document.querySelector(".ca-tabs")`);
 await shot("b");
 if (!(await js(`JSON.parse(localStorage.getItem("co.point"))`))) { await press("Muzlatkichni tanlang"); await press("Chilonzor metro", `document.querySelector(".ca-sheet")`); }
 await press("Telegram orqali kirish");
+await press("Telegram orqali kirish", `document.querySelector(".ca-sheet .box")`);
 await press("Telegramni ochish");
 await wait(2500);
 const front = adb("shell", "dumpsys", "activity", "activities").toString().match(/topResumedActivity=.* (\S+\/\S+)/)?.[1];

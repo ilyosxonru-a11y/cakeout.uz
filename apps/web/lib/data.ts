@@ -147,7 +147,7 @@ export const photoUrl = (id: string, w: number, h?: number) =>
       ? id // a full link
       : id.startsWith("ph_")
         ? `${(process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "")}/photo/${id.slice(3)}` // uploaded by a partner
-      : `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&q=72&w=${w}${h ? `&h=${h}` : ""}`;
+      : `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&q=50&w=${w}${h ? `&h=${h}` : ""}`;
 
 /** Ids that have a pre-built page (/product/<id>/). Products added later by partners use /product/view/?id=. */
 const STATIC_PRODUCT_IDS = new Set(products.map((p) => p.id));

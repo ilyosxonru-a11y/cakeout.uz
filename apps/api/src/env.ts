@@ -16,6 +16,8 @@ export type Env = {
   TG_DRY_RUN?: string;
   /** "1" on staging / local only (needs TG_DRY_RUN): the app offers a made-up test customer. */
   TEST_GUESTS?: string;
+  /** "1" on staging only: fridges refill and paid orders move on by themselves (testplay.ts). */
+  TEST_PLAY?: string;
   DEV_LOGIN_KEY?: string;
   PICKUP_SECRET?: string; // optional: separate secret for pickup codes and device keys (defaults to SESSION_SECRET) // staging only: required header for POST /auth/dev
 };

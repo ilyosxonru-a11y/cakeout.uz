@@ -19,9 +19,10 @@ const PLAN = [
   ["e2e-sales", "e2e-freshness", "e2e-refunds", "e2e-review"],
   ["e2e-security", "e2e-datamodel", "e2e-payments", "e2e-lowstock", "e2e-customer-app"],
   ["e2e-locker", "e2e-admin", "e2e-qa", "e2e-pilot"],
+  ["e2e-test-play"], // the staging site: full fridges, orders that move on by themselves
   ["e2e-live"], // the pilot's real settings: demo payments off
 ];
-const VARS = { "e2e-live": ["--var", "DEMO_PAYMENTS:0"] }; // a suite with its own settings always gets its own API
+const VARS = { "e2e-live": ["--var", "DEMO_PAYMENTS:0"], "e2e-test-play": ["--var", "TEST_PLAY:1"] }; // a suite with its own settings always gets its own API
 const groups = process.env.GROUPS === "1" ? [PLAN.flat().filter((s) => !VARS[s]), ...Object.keys(VARS).map((s) => [s])] : PLAN;
 const onDisk = readdirSync(join(api, "scripts")).filter((f) => /^e2e.*\.mjs$/.test(f)).map((f) => f.replace(".mjs", ""));
 const forgotten = onDisk.filter((s) => !PLAN.flat().includes(s));

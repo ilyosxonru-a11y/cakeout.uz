@@ -4,18 +4,20 @@ const T = (uz: string, ru: string, en: string) => ({ uz, ru, en });
 
 export const TEXTS = {
   // Tabs
-  home: T("Asosiy", "Главная", "Home"), catalog: T("Katalog", "Каталог", "Catalog"), cart: T("Savat", "Корзина", "Cart"), orders: T("Buyurtma", "Заказы", "Orders"), profile: T("Profil", "Профиль", "Profile"),
+  home: T("Asosiy", "Главная", "Home"), catalog: T("Katalog", "Каталог", "Catalog"), cart: T("Savat", "Корзина", "Cart"), orders: T("Buyurtma", "Заказы", "Orders"), map: T("Xarita", "Карта", "Map"), profile: T("Profil", "Профиль", "Profile"),
   // Home
   inFridge: T("Muzlatkichda hozir", "Сейчас в холодильнике", "In the fridge now"), all: T("Hammasi", "Все", "See all"),
   fridgeEmpty: T("Bu muzlatkichda hozir hech narsa yo'q.", "Сейчас в этом холодильнике пусто.", "This fridge is empty right now."), otherFridge: T("Boshqa muzlatkich", "Другой холодильник", "Another fridge"),
-  pickFridge: T("Boshqasini tanlash", "Выбрать другой", "Tap to choose yours"),
   toOrder: T("Butun tort buyurtma qiling", "Закажите целый торт", "Order a whole cake"), toOrderSub: T("Siz uchun pishiriladi, ertagadan tayyor", "Испекут для вас, готово с завтрашнего дня", "Baked for you, ready from tomorrow"),
-  sections: T("Nima xohlaysiz?", "Чего хочется?", "What are you craving?"), from: T("{p} dan", "от {p}", "from {p}"),
+  sections: T("Nima xohlaysiz?", "Чего хочется?", "What are you craving?"),
   how: T("Qanday ishlaydi", "Как это работает", "How it works"),
   how1: T("Muzlatkichni tanlang", "Выберите холодильник", "Choose a fridge"), how1d: T("Uyingiz yoki ishingiz yonidagi CakeOut muzlatkichi.", "CakeOut рядом с домом или работой.", "A CakeOut fridge near home or work."),
   how2: T("Shirinlikni to'lang", "Оплатите сладкое", "Pay for your sweets"), how2d: T("Click, Payme yoki Uzum orqali.", "Через Click, Payme или Uzum.", "With Click, Payme or Uzum."),
   how3: T("QR bilan oling", "Заберите по QR", "Collect with a QR"), how3d: T("Kodni ko'rsating, eshik o'zi ochiladi.", "Покажите код, дверца откроется сама.", "Show the code and the door opens."),
   baker: T("Tort pishirasizmi?", "Печёте торты?", "Do you bake?"), bakerSub: T("CakeOut muzlatkichlarida soting. To'lov va mijozlar bizdan.", "Продавайте в холодильниках CakeOut. Оплата и покупатели на нас.", "Sell through CakeOut fridges. We bring the customers and take the payments."), bakerBtn: T("Hamkor bo'lish", "Стать партнёром", "Become a partner"),
+  moreHere: T("Yana shu muzlatkichda", "Ещё в этом холодильнике", "More in this fridge"), showMore: T("Yana ko'rsatish", "Показать ещё", "Show more"),
+  // Map
+  takeHere: T("Shu yerdan olaman", "Забрать здесь", "Pick up here"), route: T("Yo'l ko'rsatish", "Маршрут", "Directions"), onMap: T("Xaritada ko'rish", "Показать на карте", "See on the map"),
   // Catalog
   search: T("Qidirish", "Поиск", "Search"), searchHint: T("Tort, pechenye, qandolatchi", "Торт, печенье, кондитер", "Cake, cookies, baker"),
   cAll: T("Hammasi", "Все", "All"), ready: T("Hozir tayyor", "Готово сейчас", "Ready now"), nothing: T("Hech narsa topilmadi. Boshqa nom yoki muzlatkichni sinab ko'ring.", "Ничего не найдено. Попробуйте другое название или холодильник.", "Nothing found. Try another name or fridge."),
@@ -42,6 +44,6 @@ export const TEXTS = {
   // Messages
   offline: T("Internet yo'q yoki server javob bermayapti.", "Нет интернета или сервер не отвечает.", "No internet, or the server isn't answering."), error: T("Xatolik yuz berdi. Qayta urinib ko'ring.", "Что-то пошло не так. Попробуйте ещё раз.", "Something went wrong. Please try again."), stockGone: T("Kimdir sizdan oldin olib qo'ydi. Savatni tekshiring.", "Кто-то успел раньше. Проверьте корзину.", "Someone got there first. Check your cart."), loading: T("Yuklanmoqda", "Загрузка", "Loading"),
   // Test payments and test builds only
-  testPay: T("Sinov to'lovi", "Тестовая оплата", "Test payment"), testPaySub: T("Haqiqiy pul yechilmaydi.", "Настоящие деньги не списываются.", "No real money is taken."), testLogin: T("Sinov mijozi sifatida kirish", "Войти как тестовый покупатель", "Sign in as a test customer"), testOpen: T("Sinov: eshikni ochish", "Тест: открыть дверцу", "Test: open the door"), testClose: T("Sinov: eshikni yopish", "Тест: закрыть дверцу", "Test: close the door"),
+  testPay: T("Sinov to'lovi", "Тестовая оплата", "Test payment"), testPaySub: T("Haqiqiy pul yechilmaydi.", "Настоящие деньги не списываются.", "No real money is taken."), testLogin: T("Sinov mijozi sifatida kirish", "Войти как тестовый покупатель", "Sign in as a test customer"), testLoginSub: T("Bu sinov ilovasi. Haqiqiy ilovada shu yerda Telegram orqali kiriladi.", "Это тестовое приложение. В настоящем здесь будет вход через Telegram.", "This is the test app. The real one signs you in with Telegram here."), testOpen: T("Sinov: eshikni ochish", "Тест: открыть дверцу", "Test: open the door"), testClose: T("Sinov: eshikni yopish", "Тест: закрыть дверцу", "Test: close the door"),
 };
 export type TextKey = keyof typeof TEXTS;

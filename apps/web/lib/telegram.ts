@@ -37,6 +37,7 @@ type WebApp = {
   ready: () => void;
   expand: () => void;
   openTelegramLink: (url: string) => void;
+  openLink?: (url: string) => void;
 };
 declare global {
   interface Window {
@@ -72,9 +73,9 @@ export function miniAppUser(): Promise<{ user: TgUser; initData: string } | null
   });
 }
 
-/** Open a Telegram link: inside the Mini App use Telegram's own navigation, otherwise a new tab. */
+/** Open a link: inside the Mini App use Telegram's own navigation (t.me) or the phone's browser (the rest), otherwise a new tab. */
 export function openTelegram(url: string) {
   const wa = window.Telegram?.WebApp;
-  if (inMiniApp() && wa) wa.openTelegramLink(url);
+  if (inMiniApp() && wa) { if (/^https:\/\/t\.me\//.test(url) || !wa.openLink) wa.openTelegramLink(url); else wa.openLink(url); }
   else window.open(url, "_blank", "noopener");
 }

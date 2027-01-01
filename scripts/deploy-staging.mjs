@@ -2,7 +2,9 @@
 //   1. API → Worker cakeout-api-staging (+ pending migrations on the cakeout-staging database)
 //   2. Website built against the staging API → static Worker cakeout-staging (apps/web/wrangler.staging.jsonc)
 // Usage: npm run deploy:staging            (needs `wrangler login`; Node 22+)
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,9 +22,14 @@ const step = (title, cmd, args, cwd, env = {}) => new Promise((done) => {
   });
 });
 
+// Sample cakes and full fridges for testers (adds what is missing; never changes or deletes what is there).
+const samples = join(tmpdir(), "cakeout-test-catalog.sql");
+writeFileSync(samples, execFileSync(process.execPath, [join(api, "scripts/test-catalog.mjs")]));
+
 // API lane (database first, then code) and website build don't depend on each other.
 await Promise.all([
   step("Staging database migrations", npx, ["wrangler", "d1", "migrations", "apply", "cakeout-staging", "--env", "staging", "--remote"], api, { CI: "1" })
+    .then(() => step("Staging sample catalog", npx, ["wrangler", "d1", "execute", "cakeout-staging", "--env", "staging", "--remote", "--yes", "--file", samples], api, { CI: "1" }))
     .then(() => step("Staging API", npx, ["wrangler", "deploy", "--env", "staging"], api)),
   step("Website build (staging API)", npx, ["next", "build"], web, { NEXT_PUBLIC_API_URL: STAGING_API, BASE_PATH: "" }),
 ]);

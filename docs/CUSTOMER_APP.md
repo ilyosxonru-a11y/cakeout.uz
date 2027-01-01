@@ -22,7 +22,8 @@ Colours too light for white text are refused. None of this needs a new APK.
 | Colours, sizes, spacing | `customer/app.css` |
 | Home sections | `customer/screens/Home.tsx` |
 | Other screens | `customer/screens/` |
-| Drawings of the sample cakes | `customer/art/` |
+| Kinds of cake (round photos, catalog buttons) | `TYPES` in `customer/config.ts` |
+| The map with all fridges | `customer/screens/Map.tsx` |
 | Server side of the design settings | `apps/api/src/appconfig.ts` |
 
 - New home section: write it in `SECTIONS` (`Home.tsx`) and add it to `HOME` (`config.ts`). It appears in Admin by itself.
@@ -36,3 +37,11 @@ A new APK is needed only when the icon, name or this window itself changes. See 
 ## Sign-in outside Telegram
 The app shows a number and opens the bot; the customer picks the same number there, and the app signs in (`src/applogin.ts`).
 "Continue as a test customer" exists only on staging (`TEST_GUESTS=1` together with `TG_DRY_RUN=1`).
+
+## The test site
+Staging sets `TEST_PLAY=1` (`apps/api/wrangler.toml`), production never does. With it (`apps/api/src/testplay.ts`):
+- every fridge refills each hour and at every deploy, so it is never empty;
+- a paid order with things from the fridge is ready at once, a baked cake about 30 seconds after payment.
+
+25 more sample products and two sample bakers live in `apps/api/scripts/test-catalog.mjs`. `npm run deploy:staging` adds
+the missing ones on staging only and never changes one that is there, so edits made on the test site stay. Photos are from Unsplash (free licence); look at each new photo before adding it.
