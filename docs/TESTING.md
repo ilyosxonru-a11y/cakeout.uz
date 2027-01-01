@@ -1,7 +1,7 @@
 # Testing
 
 ```bash
-npm run check         # types, lint, 47 unit tests, API reference up to date
+npm run check         # types, lint, 49 unit tests, API reference up to date
 npm run test:e2e      # 21 end-to-end suites (593 checks) in parallel groups, each on its own fresh local database (~45 s)
 npm run test:upgrade  # the live version's data survives the move to this version (~45 s); add a branch to start from that one
 npm run build:web     # the website builds

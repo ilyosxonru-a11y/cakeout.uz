@@ -67,7 +67,7 @@ ok((await call("GET", "/admin/audit", null, cust)).status === 403, "only admins 
 
 // 5. Supplier staff
 const inv = (await call("POST", "/provider/staff/invites", null, own)).data;
-ok(/^[0-9a-f]{18}$/.test(inv.code) && inv.link.includes(`start=staff_${inv.code}`), "owner creates a staff invite link");
+ok(/^[0-9a-f]{18}$/.test(inv.code) && inv.link.endsWith(`/partner/?staff=${inv.code}`), "owner creates a staff invite link (without a bot it opens the bakery app)");
 const staffTok = await login(7911, "Sardor");
 ok((await call("POST", "/staff/claim", { code: inv.code }, staffTok)).status === 200, "employee joins with the invite");
 ok((await call("POST", "/staff/claim", { code: inv.code }, await login(7912, "Bek"))).status === 404, "the invite is single-use");

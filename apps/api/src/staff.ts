@@ -1,5 +1,8 @@
 // Supplier staff invites: the owner shares a one-time link; whoever opens it (signed in with Telegram) becomes staff.
-import type { Env } from "./env";
+import { hasBot, type Env } from "./env";
+
+/** Where an invitation leads: to the bot, or, while there is none (test site, local), to the bakery app itself. */
+export const inviteLink = (env: Env, code: string) => (hasBot(env) ? `https://t.me/${env.BOT_USERNAME}?start=staff_${code}` : `${env.SITE_ORIGIN}/partner/?staff=${code}`);
 
 export async function claimStaff(env: Env, tgId: number, code: string): Promise<{ supplierId: string } | { error: string }> {
   const inv = await env.DB.prepare(`SELECT supplier_id, created_by FROM staff_invites WHERE code = ? AND used_at IS NULL AND expires_at > datetime('now')`).bind(code).first<{ supplier_id: string; created_by: number }>();

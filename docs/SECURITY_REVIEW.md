@@ -32,7 +32,7 @@ Severity: **critical** = blocks a real launch · **high** = fix before real lock
 ## Reviewed and OK
 
 - **Authentication**: Telegram Login Widget and Mini App `initData` are verified with HMAC (bot token), max age 24 h;
-  sessions are HMAC-signed, 30 days. Test logins (`/auth/dev`) are off in production (no `TG_DRY_RUN`) and need
+  sessions are HMAC-signed, 30 days. Test logins (`/auth/dev`) are off in production (no `TG_DRY_RUN`, no `TEST_SITE`) and need
   `DEV_LOGIN_KEY` on staging. Failed logins: 20 per IP per 10 minutes.
 - **Authorization**: every admin, partner, operator and locker route is checked by the all-routes test. Roles are read
   from the database on every request, so removing a role takes effect immediately. Suppliers see only their own

@@ -1,10 +1,10 @@
 // Minimal Telegram Bot API client.
-import { json, type Env } from "./env";
+import { hasBot, json, type Env } from "./env";
 
 export type InlineButton = { text: string; callback_data?: string; url?: string; web_app?: { url: string } };
 
 export async function tg<T = unknown>(env: Env, method: string, body: Record<string, unknown>): Promise<T | null> {
-  if (env.TG_DRY_RUN === "1" || !env.BOT_TOKEN) { // the test site has no token until its own bot is connected
+  if (!hasBot(env)) { // local development, and the test site until its own bot is connected
     console.log(`[tg dry-run] ${method}`, JSON.stringify(body));
     return null;
   }

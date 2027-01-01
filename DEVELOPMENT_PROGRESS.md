@@ -73,7 +73,7 @@ refund decisions).
 - Free plan limit: 5 cron triggers per account — 4 used (production 2, staging 2).
 
 ## Tests (end of Phase 13)
-- 47 unit tests, 21 end-to-end suites (593 checks), upgrade test (36 checks, also from `feature/customer-app`), website builds.
+- 49 unit tests, 21 end-to-end suites (593 checks), upgrade test (36 checks, also from `feature/customer-app`), website builds.
 - Bakery app on an Android 15 test phone: camera, gallery, scanner, back button, start; every screen in four languages from 320 px up.
 - Not tested: a real phone, sign-in inside Telegram (needs the test bot), a real fridge.
 

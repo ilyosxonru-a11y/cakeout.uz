@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectBot, handleUpdate } from "../src/bot";
 import type { Env } from "../src/env";
-import { nameIn, plainName } from "../src/telegram";
+import { inviteLink } from "../src/staff";
+import { nameIn, plainName, sendMessage } from "../src/telegram";
 
+const TEST_SITE = { TEST_SITE: "1", TEST_BOT_ID: "1" }; // a test site whose own bot is connected
 /** Telegram's side: answers getMe with `username` and keeps what was sent. */
 function telegram(username: string) {
   const sent: { method: string; body: Record<string, unknown> }[] = [];
@@ -19,14 +21,29 @@ afterEach(() => { vi.unstubAllGlobals(); });
 describe("connecting the bot", () => {
   it("refuses a token of another bot and changes nothing there", async () => {
     const sent = telegram("CakeOutUzBot");
-    expect(await connectBot(env({ TEST_SITE: "1" }), "https://api.test/tg/webhook")).toMatchObject({ ok: false, error: "wrong_bot", bot: "CakeOutUzBot" });
+    expect(await connectBot(env(TEST_SITE), "https://api.test/tg/webhook")).toMatchObject({ ok: false, error: "wrong_bot", bot: "CakeOutUzBot" });
     expect(sent.map((s) => s.method)).toEqual(["getMe"]);
   });
   it("connects the test bot: webhook, commands and the menu button of the app", async () => {
     const sent = telegram("testbot"); // Telegram usernames ignore upper and lower case
-    expect(await connectBot(env({ TEST_SITE: "1" }), "https://api.test/tg/webhook")).toMatchObject({ ok: true, bot: "testbot" });
+    expect(await connectBot(env(TEST_SITE), "https://api.test/tg/webhook")).toMatchObject({ ok: true, bot: "testbot" });
     expect(sent.find((s) => s.method === "setWebhook")?.body).toMatchObject({ url: "https://api.test/tg/webhook", secret_token: "w" });
     expect(sent.find((s) => s.method === "setChatMenuButton")?.body).toMatchObject({ menu_button: { web_app: { url: "https://site.test/app/" } } });
+  });
+  it("never uses a token on the test site that test-bot didn't put there", async () => {
+    const sent = telegram("TestBot");
+    for (const over of [{ TEST_SITE: "1" }, { TEST_SITE: "1", TEST_BOT_ID: "" }, { TEST_SITE: "1", TEST_BOT_ID: "12" }, { ...TEST_SITE, BOT_TOKEN: "11:x" }, { ...TEST_SITE, BOT_TOKEN: "" }, { ...TEST_SITE, TG_DRY_RUN: "1" }]) {
+      await sendMessage(env(over), 5, "hi");
+      await connectBot(env(over), "https://api.test/tg/webhook");
+    }
+    expect(sent).toEqual([]);
+    await sendMessage(env(TEST_SITE), 5, "hi");
+    await sendMessage(env({}), 5, "hi"); // the live site needs no number
+    expect(sent.map((s) => s.method)).toEqual(["sendMessage", "sendMessage"]);
+  });
+  it("sends invited helpers to the bot, or to the bakery app while there is none", () => {
+    expect(inviteLink(env({}), "ab")).toBe("https://t.me/TestBot?start=staff_ab");
+    expect(inviteLink(env({ TEST_SITE: "1" }), "ab")).toBe("https://site.test/partner/?staff=ab");
   });
   it("leaves the live bot's menu button alone", async () => {
     const sent = telegram("TestBot");
@@ -44,7 +61,7 @@ describe("the welcome message", () => {
   };
   it("opens the shop; the test bot offers the bakery app too", async () => {
     expect(await buttons({})).toEqual(["https://site.test/app/"]);
-    expect(await buttons({ TEST_SITE: "1" })).toEqual(["https://site.test/app/", "https://site.test/partner/"]);
+    expect(await buttons(TEST_SITE)).toEqual(["https://site.test/app/", "https://site.test/partner/"]);
   });
 });
 

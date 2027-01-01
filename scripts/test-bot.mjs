@@ -50,7 +50,7 @@ console.log(`\n@${me.username} is free to use. Connecting it to the test site, a
 const webhook = randomBytes(24).toString("hex");
 const saved = await wrangler(["secret", "bulk", "--env", "staging"], JSON.stringify({ BOT_TOKEN: token, WEBHOOK_SECRET: webhook }));
 if (!saved.ok) stop(`Cloudflare didn't take the token:\n${saved.out.replaceAll(token, "…").slice(-800)}`);
-writeFileSync(tomlFile, `${live}[env.staging.vars]${staging.replace(name, `BOT_USERNAME = "${me.username}"`)}`);
+writeFileSync(tomlFile, `${live}[env.staging.vars]${staging.replace(name, `BOT_USERNAME = "${me.username}"`).replace(/^TEST_BOT_ID = "[^"]*"/m, `TEST_BOT_ID = "${me.id}"`)}`);
 const code = await new Promise((done) => spawn(process.execPath, [join(root, "scripts/deploy-staging.mjs")], { stdio: "inherit" }).on("close", done));
 if (code) stop("The test site wasn't updated. Run the command again.");
 

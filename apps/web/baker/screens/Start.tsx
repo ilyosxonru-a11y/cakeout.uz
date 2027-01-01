@@ -22,8 +22,9 @@ export function Start() {
   useEffect(() => { if (user) setViaTg(false); }, [user]);
 
   const sample = async () => {
+    const invited = new URLSearchParams(window.location.search).has("staff"); // the invitation itself puts them on the team
     setEntering(true);
-    await run(async () => { if (!user && !(await login.guest())) return; await api("/provider/test-bakery", { method: "POST" }); await loadMe(); });
+    await run(async () => { if (!user && !(await login.guest())) return; if (!invited) await api("/provider/test-bakery", { method: "POST" }); await loadMe(); });
     setEntering(false);
   };
   const tryIt = testSite && <div className="ba-try"><button className="ca-btn" onClick={sample}>{tx("tryIt")}</button><p className="ca-sub">{tx("trySub")}</p></div>;

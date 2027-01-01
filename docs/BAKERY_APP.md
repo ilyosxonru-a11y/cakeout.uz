@@ -69,5 +69,7 @@ for 15 minutes, its orders are baked by themselves again. Nothing of this exists
 2. Run the command and paste the token when it asks. It is not shown, and it goes straight to Cloudflare; never into a file or a chat.
 
 The script refuses the live bot and a bot that already works for something else, and deploys staging with the new name.
-It changes `BOT_USERNAME` under `[env.staging.vars]` in `apps/api/wrangler.toml`; commit that. Until a bot is connected, the test apps offer
-only the test customer and the sample bakery.
+It changes `BOT_USERNAME` and `TEST_BOT_ID` under `[env.staging.vars]` in `apps/api/wrangler.toml`; commit that. The test site uses a bot
+only if its token belongs to that number (`hasBot` in `src/env.ts`): any other token stored there, even the live bot's, sends nothing and
+signs nobody in. Until a bot is connected, the test apps offer only the test customer and the sample bakery, and a helper's invitation
+opens the bakery app directly.

@@ -47,6 +47,7 @@ migrations_dir = "migrations"
 [env.staging.vars]
 SITE_ORIGIN = "https://cakeout-staging.cakeout-api.workers.dev"
 BOT_USERNAME = "CakeOutUzBot"  # `npm run test-bot` puts the test bot's name here; the website is built with it too
+TEST_BOT_ID = ""  # … and its number here. Until then the test site sends nothing, whatever token is stored there
 DEMO_PAYMENTS = "1"
 TEST_SITE = "1"
 # Test app builds may sign in as a made-up customer. Staging only — never add this to production.

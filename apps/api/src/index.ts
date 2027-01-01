@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { readSession, safeEqual, signSession, verifyInitData, verifyLoginWidget, type TgUser } from "./auth";
 import { connectBot, handleUpdate } from "./bot";
-import { isAdminId, isTestSite, json, testPlay, type Env, type UserRow } from "./env";
+import { isAdminId, isTestSite, json, signInToken, testPlay, type Env, type UserRow } from "./env";
 import { getFees, onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
 import { cleanPayout, maskPayout, validFees } from "./money";
 import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
@@ -29,7 +29,7 @@ import { cancelOrder, hasFullDoor, openable, releaseOrphans, releaseStale, unitO
 import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, releaseCredential, issueCredential, pruneRateLimits, SCAN_FAIL_DAY_LIMIT, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
 import { esc, sendMessage, tg } from "./telegram";
 import { audit, auditWrites } from "./audit";
-import { claimStaff } from "./staff";
+import { claimStaff, inviteLink } from "./staff";
 
 type Vars = { user: UserRow };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -181,12 +181,12 @@ async function loginResult(c: Context<{ Bindings: Env; Variables: Vars }>, u: Tg
 }
 app.post("/auth/telegram", async (c) => {
   if (await blocked(c.env, `login-fail:${ipOf(c)}`, 20, 600)) return bad(c, "too_many_attempts", 429);
-  return loginResult(c, await verifyLoginWidget(await c.req.json(), c.env.BOT_TOKEN));
+  return loginResult(c, await verifyLoginWidget(await c.req.json(), signInToken(c.env)));
 });
 app.post("/auth/webapp", async (c) => {
   if (await blocked(c.env, `login-fail:${ipOf(c)}`, 20, 600)) return bad(c, "too_many_attempts", 429);
   const { initData } = await c.req.json<{ initData: string }>();
-  return loginResult(c, await verifyInitData(initData ?? "", c.env.BOT_TOKEN));
+  return loginResult(c, await verifyInitData(initData ?? "", signInToken(c.env)));
 });
 /** Local testing only: the Telegram widget can't run on localhost. On the test site it needs the DEV_LOGIN_KEY secret; never on production. */
 app.post("/auth/dev", async (c) => {
@@ -223,7 +223,7 @@ app.post("/auth/guest", async (c) => {
 // ── Customer app settings (admins change them in Admin → App design; the app reads them on every start) ──
 app.get("/app/config", async (c) => {
   c.header("cache-control", "no-store");
-  return c.json({ config: (await readConfig(c.env)).config, testLogin: testGuests(c.env), telegram: !isTestSite(c.env) || !!c.env.BOT_TOKEN });
+  return c.json({ config: (await readConfig(c.env)).config, testLogin: testGuests(c.env), telegram: !!signInToken(c.env) });
 });
 app.get("/admin/app-config", requireUser("admin"), async (c) => c.json(await readConfig(c.env)));
 app.put("/admin/app-config", requireUser("admin"), async (c) => {
@@ -588,7 +588,7 @@ app.post("/provider/staff/invites", requireSupplier(true), async (c) => {
   const sid = (await mySupplierId(c))!;
   const code = [...crypto.getRandomValues(new Uint8Array(9))].map((b) => b.toString(16).padStart(2, "0")).join("");
   await c.env.DB.prepare(`INSERT INTO staff_invites (code, supplier_id, created_by, expires_at) VALUES (?, ?, ?, datetime('now', '+7 days'))`).bind(code, sid, c.get("user").tg_id).run();
-  return c.json({ code, link: `https://t.me/${c.env.BOT_USERNAME}?start=staff_${code}` }, 201);
+  return c.json({ code, link: inviteLink(c.env, code) }, 201);
 });
 app.post("/staff/claim", requireUser(), async (c) => {
   const r = await claimStaff(c.env, c.get("user").tg_id, (await c.req.json<{ code: string }>()).code ?? "");
