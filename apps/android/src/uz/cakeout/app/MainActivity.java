@@ -1,7 +1,9 @@
 package uz.cakeout.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -10,12 +12,18 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -28,17 +36,23 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * The CakeOut customer app for Android: a window onto the live app at /app/ (apps/web/customer), so new designs and
- * features reach everyone without a new APK. This shell only adds what a phone app needs: its own icon, the back
- * button, opening Telegram and other apps, and a proper screen when there is no internet.
+ * Both CakeOut apps for Android (app.conf: customers, hamkor.conf: bakeries). Each is a window onto its live page, /app/ or
+ * /partner/, so new designs and features reach everyone without a new APK. This shell only adds what a phone app needs: its
+ * own icon, the back button, opening Telegram and other apps, photos, the camera, bars in the colour of the open screen, and
+ * a proper screen without internet.
  */
 public class MainActivity extends Activity {
   private WebView web;
   private View offline;
   private FrameLayout root;
   private String home;
-  private boolean failed;
+  private boolean failed, painted;
   private ConnectivityManager.NetworkCallback net;
+  private static final int PHOTO = 1, FILES = 2;
+  private ValueCallback<Uri[]> picking; // the page waits for photos or files
+  private WebChromeClient.FileChooserParams wanted;
+  private Uri photo;
+  private PermissionRequest scanning; // the page waits for the camera
 
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
@@ -79,13 +93,14 @@ public class MainActivity extends Activity {
     w.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
         Uri u = r.getUrl();
-        if ("https".equals(u.getScheme()) && Uri.parse(home).getHost().equals(u.getHost())) return false;
+        if (ours(u)) return false;
         if (r.isForMainFrame()) openOutside(u);
         return true;
       }
-      @Override public void onPageStarted(WebView v, String url, Bitmap icon) { failed = false; }
+      @Override public void onPageStarted(WebView v, String url, Bitmap icon) { failed = painted = false; }
       @Override public void onPageCommitVisible(WebView v, String url) {
         if (failed) return;
+        if (!painted) paintBars("#ffffff");
         v.setVisibility(View.VISIBLE);
         offline.setVisibility(View.GONE);
       }
@@ -100,8 +115,82 @@ public class MainActivity extends Activity {
         return true;
       }
     });
+    w.addJavascriptInterface(new Object() { // used by useBarColor in apps/web/kit/phone.ts
+      @JavascriptInterface public void bars(String color) { runOnUiThread(() -> { painted = true; if (!failed) paintBars(color); }); }
+    }, "CakeOutShell");
+    w.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams p) {
+        picked(null); // a question that was left open
+        picking = done;
+        wanted = p;
+        if (!p.isCaptureEnabled()) chooseFiles();
+        else if (mayUseCamera()) takePhoto();
+        else requestPermissions(new String[] { Manifest.permission.CAMERA }, PHOTO);
+        return true;
+      }
+      @Override public void onPermissionRequest(PermissionRequest r) { // the camera for reading the code on a fridge; nothing else, and only for our own page
+        boolean camera = r.getResources().length == 1 && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r.getResources()[0]);
+        if (!camera || !ours(r.getOrigin())) { r.deny(); return; }
+        if (mayUseCamera()) { r.grant(r.getResources()); return; }
+        scanning = r;
+        requestPermissions(new String[] { Manifest.permission.CAMERA }, 0);
+      }
+    });
     return w;
   }
+
+  private boolean mayUseCamera() { return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED; }
+  @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+    boolean yes = mayUseCamera();
+    if (scanning != null) { if (yes) scanning.grant(scanning.getResources()); else scanning.deny(); scanning = null; }
+    if (code == PHOTO && picking != null) { if (yes) takePhoto(); else chooseFiles(); } // no camera allowed: the gallery still works
+  }
+
+  private void takePhoto() {
+    photo = PhotoProvider.fresh(this);
+    Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    i.setClipData(ClipData.newRawUri("", photo));
+    try { startActivityForResult(i, PHOTO); } catch (ActivityNotFoundException | SecurityException e) { chooseFiles(); }
+  }
+  private void chooseFiles() {
+    String[] types = wanted.getAcceptTypes();
+    boolean any = types.length == 0 || types[0].isEmpty();
+    Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(any || types.length > 1 ? "*/*" : types[0])
+      .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, wanted.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+    if (types.length > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, types);
+    try { startActivityForResult(i, FILES); } catch (ActivityNotFoundException e) { picked(null); }
+  }
+  @Override protected void onActivityResult(int code, int result, Intent data) {
+    if (result != RESULT_OK) { picked(null); return; }
+    if (code == PHOTO) { picked(photo != null && PhotoProvider.file(this, photo).length() > 0 ? new Uri[] { photo } : null); return; }
+    ClipData many = data == null ? null : data.getClipData();
+    if (many == null) { picked(data == null || data.getData() == null ? null : new Uri[] { data.getData() }); return; }
+    Uri[] all = new Uri[many.getItemCount()];
+    for (int i = 0; i < all.length; i++) all[i] = many.getItemAt(i).getUri();
+    picked(all);
+  }
+  /** Gives the page what was chosen; it must always hear something, or its button stays dead. */
+  private void picked(Uri[] files) {
+    if (picking != null) picking.onReceiveValue(files);
+    picking = null;
+  }
+
+  /** The phone's bars above and below the app, with dark signs on a light colour and light ones on a dark colour. */
+  private void paintBars(String color) {
+    int c;
+    try { c = Color.parseColor(color); } catch (IllegalArgumentException e) { return; }
+    boolean light = Color.luminance(c) > 0.5;
+    int signs = light ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0;
+    getWindow().setStatusBarColor(c);
+    if (Build.VERSION.SDK_INT >= 26) { // older phones can't draw dark signs at the bottom, there the bar keeps its first colour
+      getWindow().setNavigationBarColor(c);
+      if (light) signs |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+    }
+    getWindow().getDecorView().setSystemUiVisibility(signs);
+  }
+
+  /** A page of our own site. */
+  private boolean ours(Uri u) { Uri h = Uri.parse(home); return h.getScheme().equals(u.getScheme()) && h.getHost().equals(u.getHost()); }
 
   private String version() {
     try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return "0"; }
@@ -116,6 +205,7 @@ public class MainActivity extends Activity {
 
   private void fail() {
     failed = true;
+    paintBars("#ffffff");
     web.setVisibility(View.INVISIBLE);
     offline.setVisibility(View.VISIBLE);
   }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- As in values/styles.xml, plus Android 12's own start screen in the same colour -->
+  <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@drawable/start</item>
+    <item name="android:statusBarColor">@color/mark_bg</item>
+    <item name="android:navigationBarColor">@color/mark_bg</item>
+    <item name="android:colorAccent">@color/brand</item>
+    <item name="android:windowSplashScreenBackground">@color/mark_bg</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/mark</item>
+  </style>
+</resources>

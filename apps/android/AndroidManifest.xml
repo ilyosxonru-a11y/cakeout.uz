@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- @...@ values are filled in by build.mjs from app.conf -->
+<!-- @...@ values are filled in by build.mjs from app.conf or hamkor.conf -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="@ID@" android:versionCode="@CODE@" android:versionName="@NAME@">
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-  <application android:label="@LABEL@" android:icon="@drawable/icon" android:theme="@style/App" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="false">
+@CAMERA@
+  <application android:label="@LABEL@" android:icon="@drawable/icon" android:theme="@style/App" android:allowBackup="false" android:usesCleartextTraffic="@CLEAR@" android:supportsRtl="false">
     <meta-data android:name="url" android:value="@URL@" />
     <activity android:name="uz.cakeout.app.MainActivity" android:exported="true" android:launchMode="singleTask"
       android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection" android:windowSoftInputMode="adjustResize">
@@ -13,5 +14,6 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <provider android:name="uz.cakeout.app.PhotoProvider" android:authorities="@ID@.photo" android:exported="false" android:grantUriPermissions="true" />
   </application>
 </manifest>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Shown while the app opens -->
+<!-- Shown while the app opens; the sign is as large as on Android 12's own start screen, so it doesn't jump -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-  <item android:drawable="@color/brand" />
-  <item android:drawable="@drawable/cake" android:gravity="center" android:width="160dp" android:height="160dp" />
+  <item android:drawable="@color/mark_bg" />
+  <item android:drawable="@drawable/mark" android:gravity="center" android:width="288dp" android:height="288dp" />
 </layer-list>

@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <color name="brand">#d11f4c</color>
+  <!-- Behind the sign on the icon and the start screen -->
+  <color name="mark_bg">#d11f4c</color>
   <style name="App" parent="android:Theme.Material.Light.NoActionBar">
     <item name="android:windowBackground">@drawable/start</item>
-    <item name="android:statusBarColor">#ffffff</item>
-    <item name="android:windowLightStatusBar">true</item>
-    <item name="android:navigationBarColor">#ffffff</item>
+    <item name="android:statusBarColor">@color/mark_bg</item>
+    <item name="android:navigationBarColor">@color/mark_bg</item>
     <item name="android:colorAccent">@color/brand</item>
   </style>
 </resources>
