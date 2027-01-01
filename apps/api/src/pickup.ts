@@ -1,7 +1,10 @@
 // Pickup day for cakes baked to order (Tashkent dates, UTC+5).
 
 export const MAX_PICKUP_DAYS = 14;
-const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+
+/** 1 = Monday … 7 = Sunday, as in suppliers.days_off. */
+export const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
 
 /** Tomorrow if every baker's order cut-off hour is still ahead today, otherwise the day after. */
 export function earliestPickup(cutoffHours: number[], now = Date.now()) {

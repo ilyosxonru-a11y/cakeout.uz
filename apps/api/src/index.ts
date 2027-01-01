@@ -2,14 +2,17 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { readSession, safeEqual, signSession, verifyInitData, verifyLoginWidget, type TgUser } from "./auth";
-import { handleUpdate } from "./bot";
-import { isAdminId, json, newOrderId, type Env, type UserRow } from "./env";
+import { connectBot, handleUpdate } from "./bot";
+import { isAdminId, isTestSite, json, testPlay, type Env, type UserRow } from "./env";
 import { getFees, onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
 import { cleanPayout, maskPayout, validFees } from "./money";
 import { availability, bookableDay, bookCells, nextDays, tashkentDay } from "./bookings";
 import { claimOwner, ensureRent, ownerSummary, platformMonthly, supplierMonthly } from "./owners";
-import { decideReview, MAX_PHOTO_BYTES, notifyReview, REVIEWED_FIELDS, saleCols, validateSale, validateSubmission, type Submission } from "./review";
-import { createPoint, createRegion, pilotStatus, setDemoCatalog, updatePoint, validatePoint, type PointInput } from "./pilot";
+import { decideReview, MAX_PHOTO_BYTES, notifyReview, REVIEWED_FIELDS, saleCols, validateSale, validateSubmission, validPrice, type Submission } from "./review";
+import { cancelDoor, closedDoor, fridge, fridgeOfItem, home, openDoor, sales, saveSettings, takeOut, warnUnanswered, wrongCode, type OpenRequest, type Settings } from "./bakery";
+import { pickupDays, placeOrder, type NewOrder } from "./checkout";
+import { stockRows, WAITING } from "./doors";
+import { createPoint, createRegion, pilotStatus, renewLoadCode, setDemoCatalog, updatePoint, validatePoint, type PointInput } from "./pilot";
 import { cleanLimits, levelOf, limitFor, lowStockList } from "./lowstock";
 import { checkoutUrl, holdExpired, holdExpiresAt, methodStatus, providerFor, type Method } from "./providers";
 import { paymentEvent } from "./payments";
@@ -19,10 +22,10 @@ import { ackCommand, alertOps, confirmCollected, emergencyOpen, ensureCompartmen
 import { orderDetail, refundOrder, refundQueue, type RefundRequest } from "./refunds";
 import { cleanConfig, readConfig, saveConfig, undoConfig } from "./appconfig";
 import { pollLogin, startLogin } from "./applogin";
-import { earliestPickup, MAX_PICKUP_DAYS, validPickupDate } from "./pickup";
+import { fillTestBakery, joinTestBakery, leaveTestBakery, playBakery, TEST_BAKERY } from "./testbakery";
 import { playOrders, restockTestFridges } from "./testplay";
-import { checkFreshness, FRESH, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
-import { cancelOrder, needsStock, openableStatuses, putBackStock, releaseStale, takeStock, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
+import { checkFreshness, MAX_SHELF_HOURS, sqlUtcIn, toSqlUtc } from "./freshness";
+import { cancelOrder, hasFullDoor, openable, releaseOrphans, releaseStale, unitOf, VARIANTS, type SaleRow, type Variant } from "./sales";
 import { blocked, checkCredential, claimIdemKey, createDevice, credentialFor, deviceFridge, finishIdemKey, hit, releaseCredential, issueCredential, pruneRateLimits, SCAN_FAIL_DAY_LIMIT, SCAN_FAIL_LIMIT, SCAN_FAIL_WINDOW, useCredential, validIdemKey } from "./security";
 import { esc, sendMessage, tg } from "./telegram";
 import { audit, auditWrites } from "./audit";
@@ -33,7 +36,7 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 app.use("*", async (c, next) =>
   cors({
-    // localhost only in local development (TG_DRY_RUN=1); production and staging accept their own site only.
+    // localhost only in local development (TG_DRY_RUN=1); production and the test site accept their own site only.
     origin: (o) => (o === c.env.SITE_ORIGIN || (c.env.TG_DRY_RUN === "1" && /^http:\/\/localhost(:\d+)?$/.test(o)) ? o : c.env.SITE_ORIGIN),
     allowHeaders: ["content-type", "authorization", "idempotency-key"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -129,7 +132,7 @@ async function upsertAndIssue(c: Context<{ Bindings: Env; Variables: Vars }>, u:
 
 app.get("/health", (c) => c.json({ ok: true }));
 // Deep check for uptime monitoring: database reachable, schema up to date, environment.
-const EXPECTED_MIGRATIONS = 17; // bump with every new migration (checked by e2e-admin)
+const EXPECTED_MIGRATIONS = 18; // bump with every new migration (checked by e2e-admin)
 app.get("/health/deep", async (c) => {
   const started = Date.now();
   try {
@@ -152,7 +155,7 @@ app.get("/catalog", async (c) => {
     db.prepare(`SELECT id, name FROM regions`).all(),
     db.prepare(`SELECT id, region_id, kind, name, address, lat, lng, hours, cells, is_demo FROM points WHERE active = 1`).all(),
     // A supplier is listed only once approved AND with a payout account connected.
-    db.prepare(`SELECT id, name, regions, cutoff_hour, rating, orders_count FROM suppliers WHERE status = 'approved' AND payout_method IS NOT NULL`).all(),
+    db.prepare(`SELECT id, name, regions, cutoff_hour, rating, orders_count, closed, days_off FROM suppliers WHERE status = 'approved' AND payout_method IS NOT NULL`).all(),
     db.prepare(`SELECT p.id, p.supplier_id, p.category, p.name, p.description, p.price, p.weight, p.preorder, p.photo, p.photos, p.composition, p.stock, p.active,
       p.sell_whole, p.sell_portion, p.portion_price, p.sell_kg, p.kg_price, p.shelf_hours, p.created_at FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL`).all(),
     db.prepare(`SELECT product_id, ROUND(AVG(rating), 1) AS rating, COUNT(*) AS n FROM reviews GROUP BY product_id`).all<{ product_id: string; rating: number; n: number }>(),
@@ -163,7 +166,7 @@ app.get("/catalog", async (c) => {
   return c.json({
     regions: regions.results.map((r) => L(r, "name")),
     points: points.results.map((r) => L(r, "name", "address")),
-    suppliers: suppliers.results.map((r) => L(r, "regions")),
+    suppliers: suppliers.results.map((r) => ({ ...L(r, "regions", "days_off"), closed: !!r.closed })),
     products: products.results.map((r) => ({ ...L(r, "name", "description", "composition", "photos"), preorder: !!r.preorder, rating: rated.get(r.id as string)?.rating ?? null, ratings: rated.get(r.id as string)?.n ?? 0 })),
   });
 });
@@ -185,10 +188,10 @@ app.post("/auth/webapp", async (c) => {
   const { initData } = await c.req.json<{ initData: string }>();
   return loginResult(c, await verifyInitData(initData ?? "", c.env.BOT_TOKEN));
 });
-/** Local testing only: the Telegram widget can't run on localhost. Disabled unless TG_DRY_RUN=1. */
+/** Local testing only: the Telegram widget can't run on localhost. On the test site it needs the DEV_LOGIN_KEY secret; never on production. */
 app.post("/auth/dev", async (c) => {
-  if (c.env.TG_DRY_RUN !== "1") return bad(c, "not_found", 404);
-  // Staging is public: test logins there need the DEV_LOGIN_KEY secret (locally it isn't set, so it's open).
+  if (!isTestSite(c.env) || (c.env.TG_DRY_RUN !== "1" && !c.env.DEV_LOGIN_KEY)) return bad(c, "not_found", 404);
+  // The test site is public: test logins there need the DEV_LOGIN_KEY secret (locally it isn't set, so it's open).
   if (c.env.DEV_LOGIN_KEY && !safeEqual(c.req.header("x-dev-key") ?? "", c.env.DEV_LOGIN_KEY)) return bad(c, "not_found", 404);
   const { id, first_name } = await c.req.json<{ id: number; first_name: string }>();
   return upsertAndIssue(c, { id, first_name: first_name ?? "Dev" });
@@ -210,7 +213,7 @@ app.post("/auth/app/poll", async (c) => {
   return c.json({ state: "ok", token: await signSession(r.tgId, c.env.SESSION_SECRET), user });
 });
 // Test builds only (staging and local): a made-up customer, so the app can be tried without a bot. Never on production.
-const testGuests = (env: Env) => env.TG_DRY_RUN === "1" && env.TEST_GUESTS === "1";
+const testGuests = (env: Env) => isTestSite(env) && env.TEST_GUESTS === "1";
 app.post("/auth/guest", async (c) => {
   if (!testGuests(c.env)) return bad(c, "not_found", 404);
   if (!(await hit(c.env, `guest:${ipOf(c)}`, 20, 3600))) return bad(c, "too_many_attempts", 429);
@@ -220,7 +223,7 @@ app.post("/auth/guest", async (c) => {
 // ── Customer app settings (admins change them in Admin → App design; the app reads them on every start) ──
 app.get("/app/config", async (c) => {
   c.header("cache-control", "no-store");
-  return c.json({ config: (await readConfig(c.env)).config, testLogin: testGuests(c.env) });
+  return c.json({ config: (await readConfig(c.env)).config, testLogin: testGuests(c.env), telegram: !isTestSite(c.env) || !!c.env.BOT_TOKEN });
 });
 app.get("/admin/app-config", requireUser("admin"), async (c) => c.json(await readConfig(c.env)));
 app.put("/admin/app-config", requireUser("admin"), async (c) => {
@@ -246,14 +249,14 @@ app.put("/me", requireUser(), async (c) => {
 
 app.get("/me", requireUser(), async (c) => {
   const u = c.get("user");
-  const s = await c.env.DB.prepare(`SELECT * FROM suppliers WHERE owner_tg_id = ?`).bind(u.tg_id).first<Record<string, unknown>>();
+  const access = await supplierAccess(c.env, u.tg_id);
+  const s = await c.env.DB.prepare(`SELECT * FROM suppliers WHERE ${access?.owner ? "id" : "owner_tg_id"} = ?`).bind(access?.owner ? access.sid : u.tg_id).first<Record<string, unknown>>();
   const owned = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM points WHERE owner_tg_id = ?`).bind(u.tg_id).first<{ n: number }>();
   const owner = owned?.n ? { points: owned.n } : null;
   const { results: roles } = await c.env.DB.prepare(`SELECT role, supplier_id, point_id FROM user_roles WHERE tg_id = ?`).bind(u.tg_id).all();
   const extra = { roles, superAdmin: isSuperAdmin(c.env, u.tg_id) };
   if (!s) {
-    const staff = await supplierAccess(c.env, u.tg_id);
-    const staffRow = staff ? await c.env.DB.prepare(`SELECT id, name, regions, status FROM suppliers WHERE id = ?`).bind(staff.sid).first<{ id: string; name: string; regions: string; status: string }>() : null;
+    const staffRow = access ? await c.env.DB.prepare(`SELECT id, name, regions, status FROM suppliers WHERE id = ?`).bind(access.sid).first<{ id: string; name: string; regions: string; status: string }>() : null;
     const staffOf = staffRow ? { ...staffRow, regions: json<string[]>(staffRow.regions, []) } : null;
     return c.json({ user: u, supplier: null, owner, staffOf, ...extra });
   }
@@ -267,8 +270,6 @@ app.get("/me", requireUser(), async (c) => {
 });
 
 // ── Customer orders ──
-type NewOrder = { pointId: string; payMethod: "click" | "payme" | "uzum"; phone?: string; pickupDate?: string; items: { productId: string; variant?: Variant; qty: number }[] };
-
 app.post("/orders", requireUser(), async (c) => {
   const u = c.get("user");
   if (!(await hit(c.env, `orders:${u.tg_id}`, 20, 60))) return bad(c, "too_many_requests", 429);
@@ -283,9 +284,11 @@ app.post("/orders", requireUser(), async (c) => {
       if (o) return c.json({ ...payLinks(c.env, o.id, o.pay_method), id: o.id, total: o.total, replayed: true });
     }
   }
-  const res = await createOrder(c, u, await c.req.json<NewOrder>());
-  if (key) await finishIdemKey(c.env, u.tg_id, key, res.status === 201 ? ((await res.clone().json()) as { id: string }).id : null);
-  return res;
+  const body = await c.req.json<NewOrder>();
+  const r = await placeOrder(c.env, u.tg_id, body).catch(async (e) => { if (key) await finishIdemKey(c.env, u.tg_id, key, null); throw e; });
+  if (key) await finishIdemKey(c.env, u.tg_id, key, "error" in r ? null : r.id);
+  if ("error" in r) { const { status, ...why } = r; return c.json(why, status as 400 | 409); }
+  return c.json({ ...r, holdExpiresAt: holdExpiresAt(new Date().toISOString().slice(0, 19).replace("T", " ")), ...payLinks(c.env, r.id, body.payMethod) }, 201);
 });
 
 const payLinks = (env: Env, id: string, method: string) => {
@@ -297,71 +300,13 @@ const payLinks = (env: Env, id: string, method: string) => {
 // Which payment methods work right now (checkout only offers these).
 app.get("/payments/methods", (c) => c.json(methodStatus(c.env)));
 
-async function createOrder(c: Context<{ Bindings: Env; Variables: Vars }>, u: UserRow, body: NewOrder) {
-  if (!["click", "payme", "uzum"].includes(body.payMethod)) return bad(c, "bad_pay_method");
-  // Never create an order nobody can pay for (and that would hold fridge stock for nothing).
-  if (!providerFor(c.env, body.payMethod as Method)) return bad(c, "payment_method_unavailable", 409);
-  const items = (body.items ?? []).map((i) => ({ ...i, variant: (i.variant ?? "whole") as Variant }))
-    .filter((i) => Number.isInteger(i.qty) && i.qty > 0 && i.qty <= 100 && VARIANTS.includes(i.variant));
-  if (!items.length || items.length > 30) return bad(c, "empty_cart");
-  await releaseStale(c.env); // unpaid orders older than 30 min give their stock back
-
-  const point = await c.env.DB.prepare(`SELECT id, region_id FROM points WHERE id = ? AND active = 1`).bind(body.pointId).first<{ id: string; region_id: string }>();
-  if (!point) return bad(c, "bad_point");
-
-  // Prices, weights and availability come from the database, never from the client.
-  const ids = [...new Set(items.map((i) => i.productId))];
-  const { results: prods } = await c.env.DB.prepare(
-    `SELECT p.*, s.regions, s.cutoff_hour FROM products p JOIN suppliers s ON s.id = p.supplier_id
-     WHERE p.active = 1 AND p.review_status = 'approved' AND s.status = 'approved' AND s.payout_method IS NOT NULL AND p.id IN (${ids.map(() => "?").join(",")})`,
-  ).bind(...ids).all<SaleRow & { name: string; supplier_id: string; regions: string; cutoff_hour: number }>();
-  const byId = new Map(prods.map((p) => [p.id, p]));
-  type Line = (typeof items)[number] & { p: (typeof prods)[number]; unit: NonNullable<ReturnType<typeof unitOf>>; stock: boolean };
-  const lines: Line[] = [];
-  for (const i of items) {
-    const p = byId.get(i.productId);
-    if (!p) return bad(c, `unknown_product:${i.productId}`);
-    if (!json<string[]>(p.regions, []).includes(point.region_id)) return bad(c, `not_at_point:${i.productId}`);
-    const unit = unitOf(p, i.variant);
-    if (!unit) return bad(c, `variant_not_sold:${i.productId}:${i.variant}`);
-    lines.push({ ...i, p, unit, stock: needsStock(p, i.variant) });
-  }
-
-  // A pickup day only makes sense when something is baked to order, and not before every baker can have it ready.
-  const baked = lines.filter((l) => !l.stock);
-  const pickupDate = body.pickupDate || null;
-  if (pickupDate) {
-    if (!baked.length) return bad(c, "pickup_day_not_needed");
-    const earliest = earliestPickup(baked.map((l) => l.p.cutoff_hour));
-    if (!validPickupDate(pickupDate, earliest)) return c.json({ error: "bad_pickup_day", earliest, days: MAX_PICKUP_DAYS }, 400);
-  }
-
-  // Reserve refrigerator stock line by line; undo everything if any line is short.
-  const taken: typeof lines = [];
-  for (const l of lines) {
-    if (!l.stock) continue;
-    if (!(await takeStock(c.env, point.id, l.productId, l.variant, l.qty))) {
-      for (const t of taken) await putBackStock(c.env, point.id, t.productId, t.variant, t.qty);
-      return bad(c, `out_of_stock:${l.productId}:${l.variant}`, 409);
-    }
-    taken.push(l);
-  }
-
-  const id = newOrderId();
-  const total = lines.reduce((a, l) => a + l.unit.price * l.qty, 0);
-  await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO orders (id, user_tg_id, point_id, pay_method, total, pickup_code, phone, pickup_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(id, u.tg_id, point.id, body.payMethod, total, "", body.phone ?? null, pickupDate), // pickup codes live in pickup_credentials (hashed)
-    ...lines.map((l) => c.env.DB.prepare(
-      `INSERT INTO order_items (order_id, product_id, variant, supplier_id, qty, price, unit_weight_g, name, reserved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, l.productId, l.variant, l.p.supplier_id, l.qty, l.unit.price, l.unit.weightG, l.p.name, l.stock ? 1 : 0)),
-    // One suborder per supplier: its own part of the order, status and subtotal.
-    ...[...new Set(lines.map((l) => l.p.supplier_id))].map((sid) => c.env.DB.prepare(
-      `INSERT INTO order_suborders (order_id, supplier_id, subtotal) VALUES (?, ?, ?)`,
-    ).bind(id, sid, lines.filter((l) => l.p.supplier_id === sid).reduce((a, l) => a + l.unit.price * l.qty, 0))),
-  ]);
-  return c.json({ id, total, holdExpiresAt: holdExpiresAt(new Date().toISOString().slice(0, 19).replace("T", " ")), ...payLinks(c.env, id, body.payMethod) }, 201);
-}
+// Cart: on which days can these whole cakes be baked and collected? ?items=napoleon:1,medovik:2
+app.get("/pickup-days", async (c) => {
+  const items = (c.req.query("items") ?? "").split(",").filter(Boolean).slice(0, 30).map((x) => { const [productId, n] = x.split(":"); return { productId, qty: Math.max(1, Number.parseInt(n, 10) || 1) }; });
+  if (!items.length) return bad(c, "empty_cart");
+  c.header("cache-control", "no-store");
+  return c.json(await pickupDays(c.env, items));
+});
 
 app.post("/orders/:id/cancel", requireUser(), async (c) => {
   const o = await c.env.DB.prepare(`SELECT user_tg_id FROM orders WHERE id = ?`).bind(c.req.param("id")).first<{ user_tg_id: number }>();
@@ -394,15 +339,16 @@ app.post("/orders/:id/demo-door", requireUser(), async (c) => {
   if (!o || o.user_tg_id !== c.get("user").tg_id) return bad(c, "not_found", 404);
   const by = `test:${o.user_tg_id}`;
   if (action === "open") {
-    if (!openableStatuses(c.env).includes(o.status)) return bad(c, "not_ready", 409);
+    if (!openable(c.env, o.status, await hasFullDoor(c.env, id))) return bad(c, "not_ready", 409);
     if (!(await useCredential(c.env, id))) return bad(c, "already_collected", 409);
     const r = await openForPickup(c.env, id, o.point_id, by);
     if ("error" in r) { await releaseCredential(c.env, id); return bad(c, r.error, 409); }
     return c.json({ ok: true, cell: r.label });
   }
-  const a = await c.env.DB.prepare(`SELECT compartment_id FROM locker_assignments WHERE order_id = ? AND status = 'opened'`).bind(id).first<{ compartment_id: string }>();
-  if (!a) return bad(c, "door_not_open", 409);
-  await handleEvent(c.env, o.point_id, { type: "door_closed", compartmentId: a.compartment_id }, by);
+  const { results: open } = await c.env.DB.prepare(`SELECT compartment_id FROM locker_assignments WHERE order_id = ?1 AND status = 'opened' UNION SELECT compartment_id FROM door_items WHERE order_id = ?1 AND status = 'opened'`)
+    .bind(id).all<{ compartment_id: string }>();
+  if (!open.length) return bad(c, "door_not_open", 409);
+  for (const d of open) await handleEvent(c.env, o.point_id, { type: "door_closed", compartmentId: d.compartment_id }, by);
   return c.json({ ok: true });
 });
 
@@ -441,10 +387,16 @@ app.get("/orders", requireUser(), async (c) => {
   const { results: items } = await c.env.DB.prepare(
     `SELECT i.* FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.user_tg_id = ?`,
   ).bind(u.tg_id).all<Record<string, unknown>>();
-  const openable = openableStatuses(c.env);
+  // Which doors hold which order: one item per door (bakers), or one door for the whole order (operators).
+  const { results: doors } = await c.env.DB.prepare(
+    `SELECT d.order_id, c.label, d.status, d.product_id, d.variant, d.qty FROM door_items d JOIN compartments c ON c.id = d.compartment_id JOIN orders o ON o.id = d.order_id WHERE o.user_tg_id = ?1 AND d.status IN ('held', 'opened', 'collected')
+     UNION ALL SELECT a.order_id, c.label, CASE a.status WHEN 'loaded' THEN 'held' ELSE a.status END, NULL, NULL, NULL FROM locker_assignments a JOIN compartments c ON c.id = a.compartment_id JOIN orders o ON o.id = a.order_id
+     WHERE o.user_tg_id = ?1 AND a.status IN ('loaded', 'opened', 'collected') ORDER BY 2`,
+  ).bind(u.tg_id).all<{ order_id: string; label: string; status: string; product_id: string | null }>();
   // The pickup code / QR is only revealed once it can actually open the refrigerator.
   return c.json(await Promise.all(orders.map(async (o) => {
-    const show = openable.includes(o.status as string);
+    const mine = doors.filter((d) => d.order_id === o.id);
+    const show = openable(c.env, o.status as string, mine.some((d) => d.product_id && d.status !== "collected"));
     const cred = show ? await credentialFor(c.env, o.id as string, o.point_id as string) : null;
     return {
       ...o,
@@ -455,6 +407,7 @@ app.get("/orders", requireUser(), async (c) => {
       pickup_expires_at: cred?.expiresAt ?? null,
       ...(o.status === "awaiting_payment" ? { pay: payLinks(c.env, o.id as string, o.pay_method as string) } : {}),
       items: items.filter((i) => i.order_id === o.id).map((i) => ({ ...i, name: json(i.name as string, null) })),
+      doors: o.status === "awaiting_payment" ? [] : mine.map(({ order_id, ...d }) => d),
     };
   })));
 });
@@ -462,18 +415,8 @@ app.get("/orders", requireUser(), async (c) => {
 // ── Refrigerator stock: what customers see is left in each fridge ──
 app.get("/stock", async (c) => {
   await releaseStale(c.env);
-  const point = c.req.query("point");
-  const { results } = await c.env.DB.prepare(
-    // Expired loads are not for sale, so customers simply don't see them.
-    // Only open fridges and listed products (hidden sample catalog, paused suppliers and hidden products drop out).
-    `SELECT st.point_id, st.product_id, st.variant, st.qty, st.best_before FROM point_stock st
-     JOIN points pt ON pt.id = st.point_id AND pt.active = 1
-     JOIN products p ON p.id = st.product_id AND p.active = 1 AND p.review_status = 'approved'
-     JOIN suppliers s ON s.id = p.supplier_id AND s.status = 'approved'
-     WHERE st.qty > 0 AND ${FRESH.replaceAll("best_before", "st.best_before")}${point ? " AND st.point_id = ?" : ""}`,
-  ).bind(...(point ? [point] : [])).all();
   c.header("cache-control", "no-store");
-  return c.json(results);
+  return c.json(await stockRows(c.env, c.req.query("point")));
 });
 
 // ── Partner: load the refrigerator (set how many whole cakes / portions / grams are inside) ──
@@ -591,18 +534,18 @@ app.post("/locker/scan", async (c) => {
   if (!o) return fail("unknown_order");
   if (o.status === "picked_up") return c.json({ open: false, reason: "already_collected" });
   if (o.status === "refunded") return c.json({ open: false, reason: "refunded" });
-  if (!openableStatuses(c.env).includes(o.status)) return c.json({ open: false, reason: o.status === "awaiting_payment" ? "not_paid" : "not_ready" });
+  if (!openable(c.env, o.status, await hasFullDoor(c.env, o.id))) return c.json({ open: false, reason: o.status === "awaiting_payment" ? "not_paid" : "not_ready" });
   const by = devicePoint ? `device:${c.req.header("x-device-id")}` : `user:${c.get("user")?.tg_id}`;
-  // Open the compartment this order is in. The order is NOT collected yet: that needs the door-closed event.
+  // Open every door this order is behind. The order is NOT collected yet: that needs the door-closed events.
   // Use the code first (single use, even under races), then open; if the compartment can't open, give the code back.
   if (!(await useCredential(c.env, o.id))) return c.json({ open: false, reason: "already_collected" });
   const opened = await openForPickup(c.env, o.id, pointId, by);
   if ("error" in opened) { await releaseCredential(c.env, o.id); return c.json({ open: false, reason: opened.error }); }
   await audit(c.env, devicePoint
-    ? { actorType: "device", actorId: c.req.header("x-device-id"), action: "door.open", entity: "order", entityId: o.id, details: { pointId, compartment: opened.compartmentId } }
-    : { actorType: "user", actorId: c.get("user")?.tg_id, action: "door.open", entity: "order", entityId: o.id, details: { pointId, compartment: opened.compartmentId, simulator: true } });
+    ? { actorType: "device", actorId: c.req.header("x-device-id"), action: "door.open", entity: "order", entityId: o.id, details: { pointId, compartment: opened.label } }
+    : { actorType: "user", actorId: c.get("user")?.tg_id, action: "door.open", entity: "order", entityId: o.id, details: { pointId, compartment: opened.label, simulator: true } });
   const { results: items } = await c.env.DB.prepare(`SELECT product_id, variant, qty - refunded_qty AS qty, name, unit_weight_g FROM order_items WHERE order_id = ? AND qty > refunded_qty`).bind(o.id).all<Record<string, unknown>>();
-  return c.json({ open: true, orderId: o.id, compartmentId: opened.compartmentId, cell: opened.label, commandId: opened.commandId, items: items.map((i) => ({ ...i, name: json(i.name as string, null) })) });
+  return c.json({ open: true, orderId: o.id, compartmentId: opened.compartmentId, cell: opened.label, commandId: opened.commandId, doors: opened.doors, items: items.map((i) => ({ ...i, name: json(i.name as string, null) })) });
 });
 
 // ── Roles: admins, locker operators, couriers (SUPER_ADMIN = ADMIN_TG_IDS secret) ──
@@ -655,7 +598,7 @@ app.post("/staff/claim", requireUser(), async (c) => {
 });
 app.get("/provider/staff", requireSupplier(true), async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT r.tg_id, u.first_name, u.username, r.created_at FROM user_roles r JOIN users u ON u.tg_id = r.tg_id WHERE r.role = 'supplier_staff' AND r.supplier_id = ?`,
+    `SELECT r.tg_id, u.first_name, u.username, r.created_at FROM user_roles r JOIN users u ON u.tg_id = r.tg_id WHERE r.role = 'supplier_staff' AND r.supplier_id = ?${(await inSampleBakery(c)) ? " AND r.granted_by IS NOT NULL" : ""}`, // the sample bakery: not the other testers
   ).bind(await mySupplierId(c)).all();
   return c.json(results);
 });
@@ -668,6 +611,7 @@ app.delete("/provider/staff/:tgId", requireSupplier(true), async (c) => {
 const DOC_KINDS = ["license", "sanitary", "certificate", "id", "other"];
 const DOC_MAX_BYTES = 1_900_000; // D1 row limit is 2 MB
 app.post("/provider/documents", requireSupplier(true), async (c) => {
+  if (await inSampleBakery(c)) return bad(c, "sample_bakery", 403);
   const kind = c.req.query("kind") ?? "";
   if (!DOC_KINDS.includes(kind)) return bad(c, "bad_kind");
   const mime = (c.req.header("content-type") ?? "").split(";")[0];
@@ -728,7 +672,7 @@ app.get("/admin/orders", requireUser("admin"), async (c) => {
   if (q) { where.push("(o.id LIKE ? OR u.first_name LIKE ? OR u.username LIKE ? OR CAST(u.tg_id AS TEXT) = ?)"); args.push(`%${q.toUpperCase()}%`, `%${q}%`, `%${q}%`, q); }
   const { results } = await c.env.DB.prepare(
     `SELECT o.id, o.status, o.total, o.refunded_amount, o.point_id, o.pay_method, o.demo_paid, o.created_at, o.paid_at, o.picked_up_at, o.cell,
-       u.tg_id, u.first_name, u.username, a.status AS locker, a.compartment_id
+       u.tg_id, u.first_name, u.username, a.status AS locker, a.compartment_id, (SELECT GROUP_CONCAT(d.status) FROM door_items d WHERE d.order_id = o.id) AS doors
      FROM orders o JOIN users u ON u.tg_id = o.user_tg_id LEFT JOIN locker_assignments a ON a.order_id = o.id
      ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY o.created_at DESC LIMIT 200`,
   ).bind(...args).all();
@@ -801,15 +745,18 @@ app.get("/operator/points/:id", requireOperator(), async (c) => {
   const [p, comps, queue] = await Promise.all([
     c.env.DB.prepare(`SELECT id, name, cells, temp_min, temp_max, last_temp, last_temp_at, last_heartbeat_at, temp_alerted, offline_alerted,
       EXISTS (SELECT 1 FROM locker_devices d WHERE d.point_id = points.id AND d.active = 1) AS has_device FROM points WHERE id = ?`).bind(pointId).first<Record<string, unknown>>(),
-    c.env.DB.prepare(`SELECT cm.id, cm.label, cm.size, cm.state, cm.door, a.order_id, a.status AS assignment, a.opened_at
-      FROM compartments cm LEFT JOIN locker_assignments a ON a.compartment_id = cm.id AND a.status IN ('loading', 'loaded', 'opened') WHERE cm.point_id = ? ORDER BY cm.label`).bind(pointId).all(),
+    c.env.DB.prepare(`SELECT cm.id, cm.label, cm.size, cm.state, cm.door, COALESCE(a.order_id, d.order_id) AS order_id, a.status AS assignment, COALESCE(a.opened_at, d.opened_at) AS opened_at, d.status AS item, p.name AS item_name, s.name AS bakery, d.best_before
+      FROM compartments cm LEFT JOIN locker_assignments a ON a.compartment_id = cm.id AND a.status IN ('loading', 'loaded', 'opened')
+        LEFT JOIN door_items d ON d.compartment_id = cm.id AND d.status NOT IN ('collected', 'removed', 'cancelled') LEFT JOIN products p ON p.id = d.product_id LEFT JOIN suppliers s ON s.id = d.supplier_id
+      WHERE cm.point_id = ? ORDER BY cm.label`).bind(pointId).all<Record<string, unknown>>(),
     c.env.DB.prepare(`SELECT o.id, o.status, o.paid_at, (SELECT COUNT(*) FROM order_items i WHERE i.order_id = o.id AND i.qty > i.refunded_qty) AS lines,
       (SELECT GROUP_CONCAT(DISTINCT i.supplier_status) FROM order_items i WHERE i.order_id = o.id) AS supplier_statuses
       FROM orders o LEFT JOIN locker_assignments a ON a.order_id = o.id AND a.status != 'cancelled'
-      WHERE o.point_id = ? AND o.status IN ('paid', 'preparing', 'ready') AND a.order_id IS NULL ORDER BY o.paid_at LIMIT 100`).bind(pointId).all(),
+      WHERE o.point_id = ? AND o.status IN ('paid', 'preparing', 'ready') AND a.order_id IS NULL
+        AND (NOT EXISTS (SELECT 1 FROM door_items d WHERE d.order_id = o.id) OR EXISTS (SELECT 1 FROM (${WAITING}) w WHERE w.order_id = o.id)) ORDER BY o.paid_at LIMIT 100`).bind(pointId).all(),
   ]);
   if (!p) return bad(c, "not_found", 404);
-  return c.json({ point: { ...p, name: json(p.name as string, null) }, compartments: comps.results, queue: queue.results });
+  return c.json({ point: { ...p, name: json(p.name as string, null) }, compartments: comps.results.map((r) => ({ ...r, item_name: json(r.item_name as string, null) })), queue: queue.results });
 });
 app.post("/operator/load", requireOperator(), async (c) => {
   const { orderId } = await c.req.json<{ orderId: string }>();
@@ -835,7 +782,12 @@ app.put("/operator/compartments/:id", requireOperator(), async (c) => {
   if (!(await canOperate(c.env, c.get("user"), cm.point_id))) return bad(c, "forbidden", 403);
   // In use = an order is being loaded, waiting, or being collected there. A refunded order's leftovers can be cleared.
   if (await c.env.DB.prepare(`SELECT 1 FROM locker_assignments WHERE compartment_id = ? AND status IN ('loading', 'loaded', 'opened')`).bind(c.req.param("id")).first()) return bad(c, "compartment_in_use", 409);
-  await c.env.DB.prepare(`UPDATE compartments SET state = ?, updated_at = datetime('now') WHERE id = ?`).bind(state, c.req.param("id")).run();
+  // The same for a bakery's item that belongs to an order. An item for sale or waiting to be taken out counts as removed by staff.
+  if (await c.env.DB.prepare(`SELECT 1 FROM door_items WHERE compartment_id = ? AND status IN ('loading', 'held', 'opened')`).bind(c.req.param("id")).first()) return bad(c, "compartment_in_use", 409);
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE door_items SET status = 'removed', done_at = datetime('now') WHERE compartment_id = ? AND status IN ('for_sale', 'take_out', 'removing')`).bind(c.req.param("id")),
+    c.env.DB.prepare(`UPDATE compartments SET state = ?, updated_at = datetime('now') WHERE id = ?`).bind(state, c.req.param("id")),
+  ]);
   await audit(c.env, { actorType: "user", actorId: c.get("user").tg_id, action: `locker.compartment_${state}`, entity: "compartment", entityId: c.req.param("id") });
   return c.json({ ok: true });
 });
@@ -872,7 +824,7 @@ app.delete("/admin/lockers/devices/:id", requireUser("admin"), async (c) => {
 app.post("/admin/orders/:id/pickup/reissue", requireUser("admin"), async (c) => {
   const o = await c.env.DB.prepare(`SELECT id, point_id, status FROM orders WHERE id = ?`).bind(c.req.param("id")).first<{ id: string; point_id: string; status: string }>();
   if (!o) return bad(c, "not_found", 404);
-  if (!openableStatuses(c.env).includes(o.status)) return bad(c, "not_collectable", 409);
+  if (!openable(c.env, o.status, await hasFullDoor(c.env, o.id))) return bad(c, "not_collectable", 409);
   const n = await issueCredential(c.env, o.id, o.point_id);
   return c.json({ ok: true, expiresAt: n.expiresAt }); // the customer sees the new codes in My orders; old ones stop working
 });
@@ -901,14 +853,16 @@ async function supplierAccess(env: Env, tgId: number): Promise<{ sid: string; ow
   const own = await env.DB.prepare(`SELECT id FROM suppliers WHERE owner_tg_id = ? AND status = 'approved'`).bind(tgId).first<{ id: string }>();
   if (own) return { sid: own.id, owner: true };
   const staff = await env.DB.prepare(
-    `SELECT r.supplier_id AS id FROM user_roles r JOIN suppliers s ON s.id = r.supplier_id WHERE r.tg_id = ? AND r.role = 'supplier_staff' AND s.status = 'approved' LIMIT 1`,
-  ).bind(tgId).first<{ id: string }>();
-  return staff ? { sid: staff.id, owner: false } : null;
+    `SELECT r.supplier_id AS id, s.is_demo, r.granted_by FROM user_roles r JOIN suppliers s ON s.id = r.supplier_id WHERE r.tg_id = ? AND r.role = 'supplier_staff' AND s.status = 'approved' LIMIT 1`,
+  ).bind(tgId).first<{ id: string; is_demo: number; granted_by: number | null }>();
+  // On the test site everyone in the sample bakery may try everything its owner can; who came by an invite link sees what staff see.
+  return staff ? { sid: staff.id, owner: isTestSite(env) && !!staff.is_demo && !staff.granted_by } : null;
 }
 async function mySupplierId(c: Context<{ Bindings: Env; Variables: Vars }>) {
   return (await supplierAccess(c.env, c.get("user").tg_id))?.sid ?? null;
 }
-
+/** Test site: the sample bakery is shared by all testers, so nobody's documents or payout account belong there. */
+const inSampleBakery = async (c: Context<{ Bindings: Env; Variables: Vars }>) => isTestSite(c.env) && (await mySupplierId(c)) === TEST_BAKERY;
 
 // ── Partner overview: everything a supplier needs to check at a glance ──
 app.get("/provider/overview", requireSupplier(), async (c) => {
@@ -1010,6 +964,7 @@ app.put("/owner/payout", requireUser(), async (c) => {
 
 // ── Payout account: every supplier connects their own before selling ──
 app.put("/provider/payout", requireSupplier(true), async (c) => {
+  if (await inSampleBakery(c)) return bad(c, "sample_bakery", 403);
   const sid = await mySupplierId(c);
   if (!sid) return bad(c, "not_a_supplier", 403);
   const b = await c.req.json<{ method: string; details: Record<string, string> }>();
@@ -1071,6 +1026,9 @@ async function ownPhotos(c: Context<{ Bindings: Env; Variables: Vars }>, sid: st
   return r?.n === new Set(ids).size;
 }
 
+/** Whole cakes baked to order per day; empty = no limit. */
+const validDailyLimit = (n: unknown) => n === undefined || n === null || (Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 500);
+
 // New products always go to CakeOut for approval first; nothing is listed until approved.
 app.post("/provider/products", requireSupplier(true), async (c) => {
   const sid = await mySupplierId(c);
@@ -1079,6 +1037,7 @@ app.post("/provider/products", requireSupplier(true), async (c) => {
   const err = validateSubmission(p);
   if (err) return bad(c, err);
   if (!(await ownPhotos(c, sid, p.photos))) return bad(c, "bad_photos");
+  if (!validDailyLimit(p.daily_limit)) return bad(c, "bad_daily_limit");
   const id = `${sid}-${crypto.randomUUID().slice(0, 8)}`;
   await c.env.DB.prepare(
     `INSERT INTO products (id, supplier_id, category, name, description, price, weight, preorder, photo, photos, composition, stock, active, review_status, submitted_at)
@@ -1086,8 +1045,8 @@ app.post("/provider/products", requireSupplier(true), async (c) => {
   ).bind(id, sid, p.category, JSON.stringify(p.name), JSON.stringify(p.description), p.price, p.weight ?? "", p.preorder ? 1 : 0,
     p.photos[0], JSON.stringify(p.photos), JSON.stringify(p.composition), p.stock ?? null, p.active === false ? 0 : 1).run();
   const sc = saleCols({ sell_whole: p.sell_whole ?? true, sell_portion: !!p.sell_portion, portion_price: p.portion_price ?? null, sell_kg: !!p.sell_kg, kg_price: p.kg_price ?? null, shelf_hours: p.shelf_hours ?? 48 });
-  await c.env.DB.prepare(`UPDATE products SET sell_whole = ?, sell_portion = ?, portion_price = ?, sell_kg = ?, kg_price = ?, shelf_hours = ? WHERE id = ?`)
-    .bind(sc.sell_whole, sc.sell_portion, sc.portion_price, sc.sell_kg, sc.kg_price, sc.shelf_hours, id).run();
+  await c.env.DB.prepare(`UPDATE products SET sell_whole = ?, sell_portion = ?, portion_price = ?, sell_kg = ?, kg_price = ?, shelf_hours = ?, daily_limit = ? WHERE id = ?`)
+    .bind(sc.sell_whole, sc.sell_portion, sc.portion_price, sc.sell_kg, sc.kg_price, sc.shelf_hours, p.daily_limit ?? null, id).run();
   await notifyReview(c.env, id, new URL(c.req.url).origin, false);
   return c.json({ id, review_status: "pending" }, 201);
 });
@@ -1101,21 +1060,21 @@ app.patch("/provider/products/:id", requireSupplier(true), async (c) => {
   if (!cur) return bad(c, "not_found", 404);
   const p = await c.req.json<Partial<Submission>>();
   const before = productOut(cur) as unknown as Submission;
+  if (!before.photos.length && cur.photo) before.photos = [cur.photo as string]; // products from before there could be several
   const merged: Submission = { ...before, ...p } as Submission;
   const changed = REVIEWED_FIELDS.filter((k) => p[k] !== undefined && JSON.stringify(p[k]) !== JSON.stringify((before as Record<string, unknown>)[k]));
-  if (changed.length || p.price !== undefined) {
-    const err = validateSubmission(merged);
-    if (err) return bad(c, err);
-  }
+  const err = changed.length ? validateSubmission(merged, before.photos) : p.price !== undefined && !validPrice(p.price) ? "bad_price" : null;
+  if (err) return bad(c, err);
   const saleErr = validateSale(merged);
   if (saleErr) return bad(c, saleErr);
-  if (p.photos && !(await ownPhotos(c, sid, p.photos))) return bad(c, "bad_photos");
+  if (p.photos && !(await ownPhotos(c, sid, p.photos.filter((x) => !before.photos.includes(x))))) return bad(c, "bad_photos");
   if (p.stock !== undefined && p.stock !== null && (!Number.isInteger(p.stock) || p.stock < 0)) return bad(c, "bad_stock");
+  if (!validDailyLimit(p.daily_limit)) return bad(c, "bad_daily_limit");
   const cols: Record<string, unknown> = {
     category: p.category, name: p.name && JSON.stringify(p.name), description: p.description && JSON.stringify(p.description),
     price: p.price, weight: p.weight, preorder: p.preorder === undefined ? undefined : p.preorder ? 1 : 0,
     photos: p.photos && JSON.stringify(p.photos), photo: p.photos?.[0],
-    composition: p.composition === undefined ? undefined : JSON.stringify(p.composition), stock: p.stock, active: p.active === undefined ? undefined : p.active ? 1 : 0,
+    composition: p.composition === undefined ? undefined : JSON.stringify(p.composition), stock: p.stock, active: p.active === undefined ? undefined : p.active ? 1 : 0, daily_limit: p.daily_limit,
     ...saleCols(p),
   };
   if (changed.length) Object.assign(cols, { review_status: "pending", review_note: null });
@@ -1153,7 +1112,63 @@ app.patch("/provider/orders/:id", requireSupplier(), async (c) => {
   return (await setSupplierStatus(c.env, c.req.param("id")!, sid, status)) ? c.json({ ok: true }) : bad(c, "not_found", 404);
 });
 
+// ── Bakery app: today's work, fridges and their doors, sales, settings (bakery.ts) ──
+app.get("/provider/home", requireSupplier(), async (c) => {
+  c.header("cache-control", "no-store");
+  return c.json(await home(c.env, (await mySupplierId(c))!, c.get("user").tg_id));
+});
+app.get("/provider/fridges/:id", requireSupplier(), async (c) => {
+  const f = await fridge(c.env, (await mySupplierId(c))!, c.req.param("id")!, c.get("user").tg_id);
+  c.header("cache-control", "no-store");
+  return f ? c.json(f) : bad(c, "not_found", 404);
+});
+// At the fridge. Every call that opens a door carries the code from that fridge's sticker.
+const codeError = (c: Context, e: string) => bad(c, e, e === "too_many_attempts" ? 429 : 403);
+app.post("/provider/fridges/:id/check", requireSupplier(), async (c) => {
+  const e = await wrongCode(c.env, c.req.param("id")!, (await c.req.json<{ code: string }>()).code, c.get("user").tg_id);
+  return e ? codeError(c, e) : c.json({ ok: true });
+});
+app.post("/provider/fridges/:id/open", requireSupplier(), async (c) => {
+  const b = await c.req.json<OpenRequest & { code: string }>(), me = c.get("user").tg_id, point = c.req.param("id")!;
+  const e = await wrongCode(c.env, point, b.code, me);
+  if (e) return codeError(c, e);
+  if (!VARIANTS.includes(b.variant)) return bad(c, "bad_variant");
+  const r = await openDoor(c.env, { sid: (await mySupplierId(c))!, tgId: me }, point, b);
+  return "error" in r ? c.json(r, r.error === "not_found" ? 404 : 409) : c.json(r, 201);
+});
+app.post("/provider/items/:id/closed", requireSupplier(), async (c) => {
+  const r = await closedDoor(c.env, { sid: (await mySupplierId(c))!, tgId: c.get("user").tg_id }, Number(c.req.param("id")));
+  return r.error ? bad(c, r.error, r.error === "not_found" ? 404 : 409) : c.json(r);
+});
+app.post("/provider/items/:id/cancel", requireSupplier(), async (c) =>
+  (await cancelDoor(c.env, (await mySupplierId(c))!, Number(c.req.param("id")))) ? c.json({ ok: true }) : bad(c, "not_found", 404));
+app.post("/provider/items/:id/take-out", requireSupplier(), async (c) => {
+  const sid = (await mySupplierId(c))!, id = Number(c.req.param("id")), me = c.get("user").tg_id, point = await fridgeOfItem(c.env, sid, id);
+  if (!point) return bad(c, "not_found", 404);
+  const e = await wrongCode(c.env, point, (await c.req.json<{ code: string }>()).code, me);
+  if (e) return codeError(c, e);
+  const r = await takeOut(c.env, { sid, tgId: me }, id);
+  return "error" in r ? bad(c, r.error, 409) : c.json(r);
+});
+app.patch("/provider/settings", requireSupplier(), async (c) => {
+  const a = (await supplierAccess(c.env, c.get("user").tg_id))!;
+  const e = await saveSettings(c.env, a.sid, a.owner, await c.req.json<Settings>());
+  return e ? bad(c, e, e === "owner_only" ? 403 : 400) : c.json({ ok: true });
+});
+// Test site only: join (or leave) the sample bakery, and let its made-up customers act while the app is open.
+app.post("/provider/test-bakery", requireUser(), async (c) => {
+  if (!testGuests(c.env) || !testPlay(c.env)) return bad(c, "forbidden", 403);
+  const leave = (await c.req.json<{ leave?: boolean }>().catch(() => ({ leave: false }))).leave;
+  await (leave ? leaveTestBakery : joinTestBakery)(c.env, c.get("user").tg_id);
+  return c.json({ ok: true });
+});
+app.post("/provider/play", requireSupplier(), async (c) =>
+  testPlay(c.env) && (await mySupplierId(c)) === TEST_BAKERY ? c.json({ did: await playBakery(c.env) }) : bad(c, "not_found", 404));
+app.get("/provider/sales", requireSupplier(true), async (c) => c.json(await sales(c.env, (await mySupplierId(c))!, Math.min(31, Math.max(7, Number(c.req.query("days")) || 7)))));
+
 // ── Admin ──
+// Run the "nobody accepted this order" check now (it also runs every 10 minutes, but not at night; ?night=1 = also at night).
+app.post("/admin/orders/watch", requireUser("admin"), async (c) => c.json(await warnUnanswered(c.env, c.req.query("night") === "1")));
 app.get("/admin/suppliers", requireUser("admin"), async (c) => {
   const status = c.req.query("status") ?? "pending";
   const { results } = await c.env.DB.prepare(`SELECT s.*, u.username FROM suppliers s LEFT JOIN users u ON u.tg_id = s.owner_tg_id WHERE s.status = ? ORDER BY s.created_at DESC`).bind(status).all();
@@ -1197,7 +1212,7 @@ app.put("/admin/settings", requireUser("admin"), async (c) => {
 // Refrigerator / kiosk owners per pickup point.
 app.get("/admin/points", requireUser("admin"), async (c) => {
   await ensureRent(c.env);
-  const { results } = await c.env.DB.prepare(`SELECT id, name, kind, cells, region_id, address, lat, lng, hours, active, is_demo, owner_name, owner_tg_id, owner_payout_method, owner_payout_details, contract_type, contract_fee_bp, rent_monthly, contract_start, owner_invite IS NOT NULL AS invite_open FROM points ORDER BY id`).all<Record<string, unknown>>();
+  const { results } = await c.env.DB.prepare(`SELECT id, name, kind, cells, region_id, address, lat, lng, hours, active, is_demo, load_code, owner_name, owner_tg_id, owner_payout_method, owner_payout_details, contract_type, contract_fee_bp, rent_monthly, contract_start, owner_invite IS NOT NULL AS invite_open FROM points ORDER BY id`).all<Record<string, unknown>>();
   return c.json(results.map(({ owner_payout_details, ...p }) => ({
     ...p, name: json(p.name as string, null), address: json(p.address as string, null), owner_payout: maskPayout(p.owner_payout_method as string | null, owner_payout_details as string | null),
   })));
@@ -1225,6 +1240,11 @@ app.patch("/admin/points/:id", requireUser("admin"), async (c) => {
   if (!(await updatePoint(c.env, c.req.param("id")!, p))) return bad(c, "not_found", 404);
   await ensureCompartments(c.env, c.req.param("id")!);
   return c.json({ ok: true });
+});
+// The sticker on a fridge: bakers scan it to open its doors. A new code makes the old sticker useless.
+app.post("/admin/points/:id/load-code", requireUser("admin"), async (c) => {
+  const code = await renewLoadCode(c.env, c.req.param("id")!);
+  return code ? c.json({ code }) : bad(c, "not_found", 404);
 });
 app.post("/admin/regions", requireUser("admin"), async (c) => {
   const r = await createRegion(c.env, (await c.req.json<{ name: { uz?: string; ru?: string; en?: string } }>()).name);
@@ -1339,17 +1359,11 @@ app.post("/admin/payouts/mark-paid", requireUser("admin"), async (c) => {
 });
 
 /** One-time setup after deploy: point the bot's webhook at this Worker. */
-app.post("/admin/setup-webhook", requireUser("admin"), async (c) => {
-  const url = new URL("/tg/webhook", c.req.url).toString();
-  const r = await tg(c.env, "setWebhook", { url, secret_token: c.env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query", "pre_checkout_query"] });
-  // Command menu in the bot (Uzbek default, Russian for ru clients).
-  await tg(c.env, "setMyCommands", { commands: [
-    { command: "start", description: "Bosh menyu" }, { command: "partner", description: "Hamkor ilovasi (qandolatchilar uchun)" }, { command: "owner", description: "Muzlatkich egasi kabineti" }, { command: "help", description: "Yordam" },
-  ] });
-  await tg(c.env, "setMyCommands", { language_code: "ru", commands: [
-    { command: "start", description: "Главное меню" }, { command: "partner", description: "Приложение партнёра (для кондитеров)" }, { command: "owner", description: "Кабинет владельца холодильника" }, { command: "help", description: "Помощь" },
-  ] });
-  return c.json({ ok: r !== null || c.env.TG_DRY_RUN === "1", url });
+app.post("/admin/setup-webhook", requireUser("admin"), async (c) => c.json(await connectBot(c.env, new URL("/tg/webhook", c.req.url).toString())));
+/** The same, called by scripts/test-bot.mjs right after it has stored the test bot's token and this secret. */
+app.post("/tg/connect", async (c) => {
+  if (!c.env.WEBHOOK_SECRET || !safeEqual(c.req.header("x-telegram-bot-api-secret-token") ?? "", c.env.WEBHOOK_SECRET)) return c.text("forbidden", 403);
+  return c.json(await connectBot(c.env, new URL("/tg/webhook", c.req.url).toString()));
 });
 
 // ── Telegram webhook ──
@@ -1362,11 +1376,15 @@ app.post("/tg/webhook", async (c) => {
 
 export default {
   fetch: app.fetch,
-  // Hourly (see wrangler.toml [triggers]): freshness reminders; daily at 01:00 UTC also rent rows.
+  // See wrangler.toml [triggers]: daily rent rows, and every 10 minutes the warnings about orders nobody has accepted.
   async scheduled(event: ScheduledController, env: Env) {
-    if (event.cron === "0 1 * * *") await ensureRent(env);
+    if (event.cron === "0 1 * * *") { await ensureRent(env); return; }
+    await warnUnanswered(env);
+    if (new Date(event.scheduledTime).getUTCMinutes() >= 10) return; // the rest once an hour
     await restockTestFridges(env); // test site only
+    await fillTestBakery(env); // test site only
     await checkFreshness(env);
+    await releaseOrphans(env);
     await pruneRateLimits(env);
     await releaseStale(env); // unpaid orders past their 30-minute hold give stock back even with no traffic
     await lockerWatch(env); // readers gone quiet, doors opened for pickup but never closed

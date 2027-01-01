@@ -14,13 +14,20 @@ export type Env = {
   /** Shared key the refrigerators' QR readers send with each scan. */
   /** "1" in local dev: log Telegram API calls instead of sending them. */
   TG_DRY_RUN?: string;
-  /** "1" on staging / local only (needs TG_DRY_RUN): the app offers a made-up test customer. */
+  /** "1" on staging only: the test site. Unlike TG_DRY_RUN it lets the test bot send real messages. */
+  TEST_SITE?: string;
+  /** "1" on staging / local only (see isTestSite): the app offers a made-up test customer. */
   TEST_GUESTS?: string;
   /** "1" on staging only: fridges refill and paid orders move on by themselves (testplay.ts). */
   TEST_PLAY?: string;
   DEV_LOGIN_KEY?: string;
   PICKUP_SECRET?: string; // optional: separate secret for pickup codes and device keys (defaults to SESSION_SECRET) // staging only: required header for POST /auth/dev
 };
+
+/** Local development or the test site, never production: made-up users, test sign-in, the sample bakery. */
+export const isTestSite = (env: Env) => env.TG_DRY_RUN === "1" || env.TEST_SITE === "1";
+/** Test site: sample bakers, customers and fridge staff act by themselves (testplay.ts, testbakery.ts). */
+export const testPlay = (env: Env) => env.TEST_PLAY === "1" && isTestSite(env) && env.DEMO_PAYMENTS === "1";
 
 export type Role = "customer" | "provider" | "admin";
 export type UserRow = { tg_id: number; first_name: string; last_name: string | null; username: string | null; photo_url: string | null; phone: string | null; lang: string; role: Role };

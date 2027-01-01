@@ -30,11 +30,11 @@ enabled = true
 
 [triggers]
 # Daily at 01:00 UTC (06:00 Tashkent): accrue monthly rent for rent contracts.
-crons = ["0 1 * * *", "30 * * * *"]  # daily rent rows; hourly freshness check
+crons = ["0 1 * * *", "*/10 * * * *"]  # daily rent rows; every 10 minutes unanswered orders (freshness and the rest once an hour)
 
-# ── Staging (ADR-003): separate Worker + database, never sends Telegram messages. ──
+# ── Staging (ADR-003): separate Worker + database. Telegram messages go out only through its own test bot (`npm run test-bot`), never through the live one. ──
 # Deploy: `npx wrangler deploy --env staging` (or `npm run deploy:staging` from the repo root).
-# Secrets (staging only): SESSION_SECRET, WEBHOOK_SECRET, DEV_LOGIN_KEY, ADMIN_TG_IDS — `wrangler secret put NAME --env staging`.
+# Secrets (staging only): SESSION_SECRET, WEBHOOK_SECRET, DEV_LOGIN_KEY, ADMIN_TG_IDS — `wrangler secret put NAME --env staging`; BOT_TOKEN through `npm run test-bot`.
 [env.staging]
 name = "cakeout-api-staging"
 
@@ -46,9 +46,9 @@ migrations_dir = "migrations"
 
 [env.staging.vars]
 SITE_ORIGIN = "https://cakeout-staging.cakeout-api.workers.dev"
-BOT_USERNAME = "CakeOutUzBot"
+BOT_USERNAME = "CakeOutUzBot"  # `npm run test-bot` puts the test bot's name here; the website is built with it too
 DEMO_PAYMENTS = "1"
-TG_DRY_RUN = "1"
+TEST_SITE = "1"
 # Test app builds may sign in as a made-up customer. Staging only — never add this to production.
 TEST_GUESTS = "1"
 # Test fridges refill and paid orders move on by themselves. Staging only.
@@ -58,4 +58,4 @@ TEST_PLAY = "1"
 enabled = true
 
 [env.staging.triggers]
-crons = ["0 1 * * *", "30 * * * *"]
+crons = ["0 1 * * *", "*/10 * * * *"]

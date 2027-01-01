@@ -12,10 +12,12 @@ export async function pilotMetrics(env: Env, from: string, to: string) {
     env.DB.prepare(`SELECT COUNT(*) AS n, SUM(CASE WHEN paid_at IS NOT NULL THEN 1 ELSE 0 END) AS paid FROM orders WHERE ${on("created_at")}`).bind(from, to).first<{ n: number; paid: number | null }>(),
     env.DB.prepare(
       `SELECT o.user_tg_id AS u, o.status, o.total, o.refunded_amount AS refunded,
-         (julianday(a.loaded_at) - julianday(o.paid_at)) * 1440 AS to_fridge, (julianday(o.picked_up_at) - julianday(a.loaded_at)) * 1440 AS to_pickup,
+         (julianday(COALESCE(a.loaded_at, d.at)) - julianday(o.paid_at)) * 1440 AS to_fridge, (julianday(o.picked_up_at) - julianday(COALESCE(a.loaded_at, d.at))) * 1440 AS to_pickup,
          (SELECT COUNT(*) FROM orders x WHERE x.user_tg_id = o.user_tg_id AND x.paid_at IS NOT NULL AND x.paid_at < o.paid_at) AS earlier,
          EXISTS (SELECT 1 FROM pickup_credentials pc WHERE pc.order_id = o.id AND pc.used_at IS NULL AND pc.expires_at <= datetime('now')) AS expired
-       FROM orders o LEFT JOIN locker_assignments a ON a.order_id = o.id WHERE o.paid_at IS NOT NULL AND ${on("o.paid_at")}`,
+       FROM orders o LEFT JOIN locker_assignments a ON a.order_id = o.id
+         LEFT JOIN (SELECT order_id, MAX(loaded_at) AS at FROM door_items WHERE baked_for_order = 1 GROUP BY order_id) d ON d.order_id = o.id -- put behind a door by the bakery
+       WHERE o.paid_at IS NOT NULL AND ${on("o.paid_at")}`,
     ).bind(from, to).all<{ u: number; status: string; total: number; refunded: number; to_fridge: number | null; to_pickup: number | null; earlier: number; expired: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM order_suborders so JOIN orders o ON o.id = so.order_id WHERE so.status = 'rejected' AND ${on("o.paid_at")}`).bind(from, to).first<{ n: number }>(),
     env.DB.prepare(`SELECT COUNT(*) AS n FROM order_suborders so JOIN orders o ON o.id = so.order_id WHERE o.paid_at IS NOT NULL AND ${on("o.paid_at")}`).bind(from, to).first<{ n: number }>(),

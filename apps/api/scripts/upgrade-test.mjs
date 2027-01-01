@@ -90,7 +90,7 @@ try {
     return out;
   };
   const before = await ask();
-  const oldOrders = (await call("GET", "/orders", cust)).data;
+  const oldOrders = (await call("GET", "/orders", cust)).data, oldStock = (await call("GET", "/stock")).data;
   await stop();
 
   const tables = query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name != 'd1_migrations' ORDER BY name").map((r) => r.name);
@@ -121,6 +121,13 @@ try {
 
   const missing = query("SELECT COUNT(*) n FROM points p WHERE p.cells > 0 AND (SELECT COUNT(*) FROM compartments c WHERE c.point_id = p.id) != p.cells")[0].n;
   ok(missing === 0, "every existing fridge got its compartments", String(missing));
+  // Bakery app (0018)
+  const codes = Object.fromEntries(query("SELECT id, load_code FROM points").map((p) => [p.id, p.load_code]));
+  ok(Object.values(codes).every((c) => /^\d{6}$/.test(c ?? "")), "every existing fridge got a code for bakers", JSON.stringify(codes));
+  ok(query("SELECT COUNT(*) n FROM order_suborders WHERE wait_alert = 0")[0].n === 0, "no late warnings about orders from before the upgrade");
+  ok(query("SELECT COUNT(*) n FROM orders WHERE pickup_date IS NOT NULL AND due_date IS NOT pickup_date")[0].n === 0, "old orders keep the day they are for");
+  const team = query("SELECT id AS bakery, owner_tg_id AS who FROM suppliers WHERE status = 'approved' AND owner_tg_id IS NOT NULL UNION SELECT r.supplier_id, r.tg_id FROM user_roles r JOIN suppliers s ON s.id = r.supplier_id WHERE r.role = 'supplier_staff' AND s.status = 'approved'");
+  const openLines = query("SELECT i.supplier_id AS bakery, o.id, i.product_id, i.variant FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.status IN ('paid', 'preparing', 'ready') AND i.supplier_status != 'rejected'").filter((l) => team.some((t) => t.bakery === l.bakery));
 
   // ── 4b. The new version answers the same questions the same way ──
   // The new version runs from its own copy with the SAME secrets as the old one, as in a real release.
@@ -133,6 +140,21 @@ try {
   for (const k of ["balances", "report", "settings"]) ok(same(before[k], after[k]), `admin ${k} identical before and after`, `${JSON.stringify(before[k]).slice(0, 200)} → ${JSON.stringify(after[k]).slice(0, 200)}`);
   const diff = Object.keys(before).filter((k) => k.includes("/") && before[k].status === 200 && !same(before[k], after[k]));
   ok(diff.length === 0, `money, months, bookings and fridge income identical for all ${ownerIds.length} partners and fridge owners`, diff.slice(0, 3).map((k) => `${k}: ${JSON.stringify(before[k]).slice(0, 160)} → ${JSON.stringify(after[k]).slice(0, 160)}`).join(" | "));
+
+  // What bakers had before is in the new bakery app, and an old order can be put behind a door.
+  const stock = (await call("GET", "/stock")).data, id = (r) => `${r.point_id}|${r.product_id}|${r.variant}|${r.qty}|${r.best_before}`;
+  ok(oldStock.length > 0 && oldStock.every((r) => stock.some((n) => id(n) === id(r))), `all ${oldStock.length} kinds of counted stock are still for sale`, JSON.stringify(oldStock.filter((r) => !stock.some((n) => id(n) === id(r)))).slice(0, 300));
+  const homes = [];
+  for (const t of team) homes.push({ ...t, token: tokens[t.who] ?? (await call("POST", "/auth/dev", null, { id: t.who, first_name: "x" })).data.token });
+  for (const h of homes) Object.assign(h, await call("GET", "/provider/home", h.token));
+  ok(homes.length > 0 && homes.every((h) => h.status === 200), `the bakery app opens for all ${homes.length} bakers and their staff`, JSON.stringify(homes.filter((h) => h.status !== 200)).slice(0, 300));
+  const shown = (l) => homes.some((h) => h.bakery === l.bakery && [...(h.data.open ?? []), ...(h.data.done ?? [])].some((x) => x.id === l.id && x.product_id === l.product_id && x.variant === l.variant));
+  ok(openLines.length > 0 && openLines.every(shown), `all ${openLines.length} open order lines are there`, JSON.stringify(openLines.filter((l) => !shown(l))).slice(0, 300));
+  const baker = homes.find((h) => h.data?.open?.length), job = baker?.data.open[0];
+  if (job?.supplier_status === "new") await call("PATCH", `/provider/orders/${job.id}`, baker.token, { status: "accepted" });
+  const door = job && await call("POST", `/provider/fridges/${job.point_id}/open`, baker.token, { code: codes[job.point_id], orderId: job.id, productId: job.product_id, variant: job.variant });
+  const closed = door && await call("POST", `/provider/items/${door.data?.id}/closed`, baker.token);
+  ok(door?.status === 201 && closed.data?.ok === true, "an order from before the upgrade can be put behind a door", JSON.stringify([job, door, closed]).slice(0, 400));
 
   const now = (await call("GET", "/orders", cust)).data;
   ok(Array.isArray(now), "a customer signed in before the upgrade stays signed in");

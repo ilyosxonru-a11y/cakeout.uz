@@ -82,6 +82,14 @@ export async function credentialFor(env: Env, orderId: string, pointId: string):
   return { qr: qrPayload(orderId, token), pin, expiresAt: c.expires_at, state: "active" };
 }
 
+/** The order reached the fridge: its code stays the same, and the customer gets the full time to collect from now. */
+export async function renewCode(env: Env, orderId: string, pointId: string) {
+  const c = await credentialFor(env, orderId, pointId);
+  if (c.state === "expired") return issueCredential(env, orderId, pointId); // its PIN may already belong to someone else
+  if (c.state === "active") await env.DB.prepare(`UPDATE pickup_credentials SET expires_at = MAX(expires_at, ?) WHERE order_id = ?`).bind(sqlNow(PICKUP_TTL_HOURS), orderId).run();
+  return c;
+}
+
 /** Check a scanned QR or typed PIN at a fridge. Never trusts the order id alone. */
 export async function checkCredential(env: Env, pointId: string, code: string): Promise<{ orderId: string } | { reason: string; pointId?: string }> {
   const raw = (code ?? "").trim();

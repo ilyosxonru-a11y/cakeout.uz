@@ -27,8 +27,9 @@ export async function pilotStatus(env: Env) {
     n(`SELECT COUNT(*) AS n FROM points WHERE is_demo = 0 AND active = 1 AND owner_name IS NOT NULL`),
     n(`SELECT COUNT(*) AS n FROM suppliers WHERE is_demo = 0 AND status = 'approved' AND payout_method IS NOT NULL`),
     n(`SELECT COUNT(*) AS n FROM products p JOIN suppliers s ON s.id = p.supplier_id WHERE s.is_demo = 0 AND p.review_status = 'approved' AND p.active = 1`),
-    n(`SELECT COUNT(*) AS n FROM point_stock st JOIN points pt ON pt.id = st.point_id JOIN products p ON p.id = st.product_id JOIN suppliers s ON s.id = p.supplier_id
-       WHERE pt.is_demo = 0 AND s.is_demo = 0 AND st.qty > 0`),
+    n(`SELECT (SELECT COUNT(*) FROM point_stock st JOIN points pt ON pt.id = st.point_id JOIN products p ON p.id = st.product_id JOIN suppliers s ON s.id = p.supplier_id
+       WHERE pt.is_demo = 0 AND s.is_demo = 0 AND st.qty > 0)
+       + (SELECT COUNT(*) FROM door_items d JOIN points pt ON pt.id = d.point_id JOIN suppliers s ON s.id = d.supplier_id WHERE pt.is_demo = 0 AND s.is_demo = 0 AND d.status = 'for_sale') AS n`),
     n(`SELECT COUNT(*) AS n FROM orders WHERE paid_at IS NOT NULL`),
   ]);
   return { demoCatalog: await demoCatalogOn(env), demoPayments: env.DEMO_PAYMENTS === "1", realPoints, realPointsOwned, realSuppliers, realProducts, realStock, paidOrders };
@@ -57,9 +58,16 @@ export async function createPoint(env: Env, p: PointInput) {
   let id = base;
   for (let i = 2; await env.DB.prepare(`SELECT 1 FROM points WHERE id = ?`).bind(id).first(); i++) id = `${base}-${i}`;
   await env.DB.prepare(
-    `INSERT INTO points (id, region_id, kind, name, address, lat, lng, hours, cells, active, is_demo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-  ).bind(id, p.region, p.kind, clean(p.name), clean(p.address), p.lat, p.lng, p.hours.trim(), p.cells, p.active === false ? 0 : 1).run();
+    `INSERT INTO points (id, region_id, kind, name, address, lat, lng, hours, cells, active, is_demo, load_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+  ).bind(id, p.region, p.kind, clean(p.name), clean(p.address), p.lat, p.lng, p.hours.trim(), p.cells, p.active === false ? 0 : 1, newLoadCode()).run();
   return id;
+}
+
+/** The 6 digits on a fridge's sticker: bakers scan or type them to open its doors. */
+const newLoadCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
+export async function renewLoadCode(env: Env, id: string) {
+  const code = newLoadCode();
+  return (await env.DB.prepare(`UPDATE points SET load_code = ? WHERE id = ?`).bind(code, id).run()).meta.changes ? code : null;
 }
 
 export async function updatePoint(env: Env, id: string, p: PointInput) {

@@ -1,6 +1,7 @@
 // Sale variants (whole / portion / by weight), refrigerator stock, pickup QR codes.
 import type { Env } from "./env";
-import { json } from "./env";
+import { json, testPlay } from "./env";
+import { releaseDoors } from "./doors";
 import { FRESH } from "./freshness";
 import { rearmLowStock } from "./lowstock";
 
@@ -54,6 +55,7 @@ export async function cancelOrder(env: Env, orderId: string) {
   const { results } = await env.DB.prepare(`SELECT product_id, variant, qty FROM order_items WHERE order_id = ? AND reserved = 1`).bind(orderId)
     .all<{ product_id: string; variant: Variant; qty: number }>();
   for (const i of results) await putBackStock(env, o.point_id, i.product_id, i.variant, i.qty);
+  await releaseDoors(env, orderId);
   await env.DB.prepare(`UPDATE order_items SET reserved = 0 WHERE order_id = ?`).bind(orderId).run();
   return true;
 }
@@ -66,5 +68,12 @@ export async function releaseStale(env: Env) {
   for (const o of results) await cancelOrder(env, o.id);
 }
 
-/** Which order states let the QR open the door: demo mode right after payment, live only once ready. */
-export const openableStatuses = (env: Env) => (env.DEMO_PAYMENTS === "1" ? ["paid", "preparing", "ready"] : ["ready"]);
+/** Cron: a door held for an order that was never saved (the server stopped in between) goes back on sale. */
+export const releaseOrphans = (env: Env) => env.DB.prepare(`UPDATE door_items SET status = 'for_sale', order_id = NULL, held_at = NULL
+  WHERE status = 'held' AND held_at < datetime('now', '-30 minutes') AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.id = door_items.order_id)`).run();
+
+/** Paid orders whose code can open a door by itself: demo mode right after payment; live, and on the test site (it plays the real thing), only once ready. */
+const openableStatuses = (env: Env) => (env.DEMO_PAYMENTS === "1" && !testPlay(env) ? ["paid", "preparing", "ready"] : ["ready"]);
+/** …and any paid order that already has something behind a door: the customer doesn't wait for the rest. */
+export const openable = (env: Env, status: string, doorsFull: boolean) => openableStatuses(env).includes(status) || (doorsFull && ["paid", "preparing"].includes(status));
+export const hasFullDoor = async (env: Env, orderId: string) => !!(await env.DB.prepare(`SELECT 1 FROM door_items WHERE order_id = ? AND status IN ('held', 'opened')`).bind(orderId).first());

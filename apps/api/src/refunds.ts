@@ -6,12 +6,12 @@
 import type { Env } from "./env";
 import { json } from "./env";
 import { splitPart, type Fees } from "./money";
-import { putBackStock, type Variant } from "./sales";
-import { esc, fmtSum, sendMessage } from "./telegram";
+import { recheckOrder, refundItems } from "./doors";
+import { putBackStock, stockUnits, type Variant } from "./sales";
+import { esc, fmtSum, nameIn, sendMessage } from "./telegram";
 import { applyRefundToPayment } from "./payments";
 import { cancelAssignment } from "./locker";
 
-type L10n = { uz?: string; ru?: string; en?: string };
 export type RefundLine = { productId: string; variant: Variant; qty: number };
 export type RefundRequest = { lines?: RefundLine[]; all?: boolean; reason: string; restock?: boolean };
 type Item = { product_id: string; variant: Variant; supplier_id: string; qty: number; refunded_qty: number; price: number; reserved: number; name: string; supplier_status: string };
@@ -114,10 +114,15 @@ export async function refundOrder(env: Env, orderId: string, req: RefundRequest,
 
   // Unpicked items that came from the fridge go back on sale.
   if (restock) for (const p of picked) if (p.item.reserved) await putBackStock(env, o.point_id, p.item.product_id, p.item.variant, p.qty);
+  // The same for items behind their own doors; without "back on sale" the bakery is asked to take them out.
+  const doorsOf = new Map<string, string[]>();
+  if (o.status !== "picked_up") for (const sid of suppliers)
+    doorsOf.set(sid, await refundItems(env, orderId, picked.filter((p) => p.item.supplier_id === sid).map((p) => ({ productId: p.item.product_id, variant: p.item.variant, units: stockUnits(p.item.variant, p.qty) })), restock));
+  if (!fully) await recheckOrder(env, orderId);
 
   // Tell the customer and each supplier involved.
   const lg = o.lang === "ru" ? "ru" : "uz";
-  const lineText = (ps: typeof picked, l: "uz" | "ru") => ps.map((p) => `• ${esc(json<L10n>(p.item.name, {})[l] ?? p.item.product_id)} × ${unitLabel(p.item.variant, p.qty, l)} — ${fmtSum(p.item.price * p.qty)}`).join("\n");
+  const lineText = (ps: typeof picked, l: "uz" | "ru") => ps.map((p) => `• ${nameIn(p.item.name, l, p.item.product_id)} × ${unitLabel(p.item.variant, p.qty, l)} — ${fmtSum(p.item.price * p.qty)}`).join("\n");
   await sendMessage(env, o.user_tg_id, fill(T.customer[lg], { id: o.id, amount: fmtSum(amount), reason: esc(reason), lines: lineText(picked, lg) }));
   const { results: owners } = await env.DB.prepare(
     `SELECT s.id, s.owner_tg_id, u.lang FROM suppliers s LEFT JOIN users u ON u.tg_id = s.owner_tg_id WHERE s.id IN (${suppliers.map(() => "?").join(",")})`,
@@ -126,7 +131,8 @@ export async function refundOrder(env: Env, orderId: string, req: RefundRequest,
     if (!s.owner_tg_id) continue;
     const sl = s.lang === "ru" ? "ru" : "uz";
     const mine = picked.filter((p) => p.item.supplier_id === s.id);
-    await sendMessage(env, s.owner_tg_id, fill(T.supplier[sl], { id: o.id, amount: fmtSum(mine.reduce((a, p) => a + p.item.price * p.qty, 0)), reason: esc(reason), lines: lineText(mine, sl) }));
+    await sendMessage(env, s.owner_tg_id, fill(T.supplier[sl], { id: o.id, amount: fmtSum(mine.reduce((a, p) => a + p.item.price * p.qty, 0)), reason: esc(reason), lines: lineText(mine, sl) })
+      + (doorsOf.get(s.id)?.length ? `\n\n🚪 ${doorsOf.get(s.id)!.join(", ")}: ${restock ? (sl === "ru" ? "снова в продаже" : "qayta sotuvda") : (sl === "ru" ? "заберите, пожалуйста, из холодильника" : "iltimos, muzlatgichdan olib keting")}` : ""));
   }
   return { refundId, amount, status };
 }
@@ -155,9 +161,12 @@ export async function orderDetail(env: Env, id: string) {
   ]);
   const locker = await env.DB.prepare(`SELECT a.status, a.compartment_id, c.label, a.assigned_at, a.loaded_at, a.opened_at, a.collected_at, a.note
     FROM locker_assignments a JOIN compartments c ON c.id = a.compartment_id WHERE a.order_id = ?`).bind(id).first();
+  const { results: doors } = await env.DB.prepare(`SELECT d.status, d.compartment_id, c.label, d.product_id, d.variant, d.qty, d.loaded_at, d.opened_at, d.done_at
+    FROM door_items d JOIN compartments c ON c.id = d.compartment_id WHERE d.order_id = ? ORDER BY d.id`).bind(id).all();
   return {
     ...o,
     locker,
+    doors, // items the bakery put behind doors itself
     refundable: REFUNDABLE.includes(o.status as string),
     items: items.map((i) => ({ ...i, name: json(i.name as string, null) })),
     refunds: refunds.map((r) => ({ ...r, lines: json(r.lines as string, []) })),

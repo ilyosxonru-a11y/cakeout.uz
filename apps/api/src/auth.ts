@@ -25,6 +25,7 @@ const MAX_AGE_S = 24 * 60 * 60; // reject logins older than a day (replay protec
 /** Verify data from the Telegram Login Widget (its fields + hash). */
 export async function verifyLoginWidget(data: Record<string, string | number>, botToken: string, now = Date.now()): Promise<TgUser | null> {
   const { hash, ...fields } = data;
+  if (!botToken) return null; // no bot connected: an empty key would accept forged data
   if (typeof hash !== "string" || !fields.id || !fields.auth_date) return null;
   if (now / 1000 - Number(fields.auth_date) > MAX_AGE_S) return null;
   const check = Object.keys(fields).sort().map((k) => `${k}=${fields[k]}`).join("\n");
@@ -41,6 +42,7 @@ export async function verifyLoginWidget(data: Record<string, string | number>, b
 
 /** Verify Mini App initData (the raw query string from Telegram.WebApp.initData). */
 export async function verifyInitData(initData: string, botToken: string, now = Date.now()): Promise<TgUser | null> {
+  if (!botToken) return null; // no bot connected: an empty key would accept forged data
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
   if (!hash) return null;

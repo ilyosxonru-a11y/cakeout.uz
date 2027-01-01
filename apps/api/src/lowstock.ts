@@ -1,13 +1,13 @@
-// Low-stock alerts: after a paid order takes items from a fridge, the supplier gets a Telegram message
+// Low-stock alerts: after a paid order takes items from a fridge, the supplier (owner and staff) gets a Telegram message
 // when what's left drops to its warning level ("only 2 left") or runs out ("sold out"), once per drop.
 // Restocking above the level (or items coming back from a cancel/refund) re-arms the alert.
 import type { Env } from "./env";
 import { json } from "./env";
 import { FRESH } from "./freshness";
-import { esc, sendMessage } from "./telegram";
+import { bakeryChats } from "./staff";
+import { nameIn, sendMessage } from "./telegram";
 
 export type Limits = { whole: number; portion: number; kgG: number };
-type L = { uz?: string; ru?: string };
 
 /** Warning level in stock units (pieces; grams for kg). */
 export const limitFor = (l: { low_whole: number; low_portion: number; low_kg_g: number }, variant: string) =>
@@ -24,40 +24,48 @@ const T = {
   low: { uz: "📉 Kam qoldi:", ru: "📉 Заканчивается:" },
   out: { uz: "⛔ Tugadi:", ru: "⛔ Закончилось:" },
   btn: { uz: "🧊 Muzlatgichni to'ldirish", ru: "🧊 Пополнить холодильник" },
-  unit: { whole: { uz: "ta", ru: "шт" }, portion: { uz: "porsiya", ru: "порц." } } as Record<string, L>,
-  v: { whole: { uz: "butun", ru: "целиком" }, portion: { uz: "porsiya", ru: "порциями" }, kg: { uz: "vazn bo'yicha", ru: "на вес" } } as Record<string, L>,
+  unit: { whole: { uz: "ta", ru: "шт" }, portion: { uz: "porsiya", ru: "порц." } } as Record<string, { uz: string; ru: string }>,
+  v: { whole: { uz: "butun", ru: "целиком" }, portion: { uz: "porsiya", ru: "порциями" }, kg: { uz: "vazn bo'yicha", ru: "на вес" } } as Record<string, { uz: string; ru: string }>,
 };
 
-type Row = { point_id: string; product_id: string; variant: string; qty: number; low_notified: number; low_whole: number; low_portion: number; low_kg_g: number; owner_tg_id: number | null; lang: string | null; pname: string; ptname: string; fresh: number };
+type Row = { point_id: string; product_id: string; variant: string; qty: number; low_notified: number; low_whole: number; low_portion: number; low_kg_g: number; supplier_id: string; pname: string; ptname: string; fresh: number };
 
 /** Run after an order is paid: alert suppliers whose fridge rows from this order dropped low or ran out. */
 export async function checkLowStock(env: Env, orderId: string) {
   const { results } = await env.DB.prepare(
-    `SELECT st.point_id, st.product_id, st.variant, st.qty, st.low_notified, s.low_whole, s.low_portion, s.low_kg_g, s.owner_tg_id, u.lang,
+    `SELECT st.point_id, st.product_id, st.variant, st.qty, st.low_notified, s.low_whole, s.low_portion, s.low_kg_g, p.supplier_id,
        p.name AS pname, pt.name AS ptname, (${FRESH.replaceAll("best_before", "st.best_before")}) AS fresh
      FROM order_items i JOIN orders o ON o.id = i.order_id
      JOIN point_stock st ON st.point_id = o.point_id AND st.product_id = i.product_id AND st.variant = i.variant
      JOIN products p ON p.id = i.product_id JOIN suppliers s ON s.id = p.supplier_id JOIN points pt ON pt.id = o.point_id
-     LEFT JOIN users u ON u.tg_id = s.owner_tg_id
      WHERE i.order_id = ? AND i.reserved = 1`,
   ).bind(orderId).all<Row>();
-  const hits = results
+  const counted = results
     .filter((r) => r.fresh) // expired loads are handled by the freshness reminders
     .map((r) => ({ r, level: levelOf(r.qty, limitFor(r, r.variant), r.variant) }))
     .filter((x) => x.level > x.r.low_notified);
+  // Items behind their own doors: what is left now, compared with what was there before this order.
+  const { results: behind } = await env.DB.prepare(
+    `SELECT o.point_id, i.product_id, i.variant, i.qty * CASE i.variant WHEN 'kg' THEN 100 ELSE 1 END AS sold, 0 AS low_notified, 1 AS fresh, s.low_whole, s.low_portion, s.low_kg_g, p.supplier_id, p.name AS pname, pt.name AS ptname,
+       COALESCE((SELECT SUM(d.qty) FROM door_items d WHERE d.point_id = o.point_id AND d.product_id = i.product_id AND d.variant = i.variant AND d.status = 'for_sale' AND ${FRESH.replaceAll("best_before", "d.best_before")}), 0) AS qty
+     FROM order_items i JOIN orders o ON o.id = i.order_id JOIN products p ON p.id = i.product_id JOIN suppliers s ON s.id = p.supplier_id JOIN points pt ON pt.id = o.point_id
+     WHERE i.order_id = ? AND i.from_door = 1`,
+  ).bind(orderId).all<Row & { sold: number }>();
+  const doors = behind.map((r) => ({ r, level: levelOf(r.qty, limitFor(r, r.variant), r.variant) }))
+    .filter((x) => x.level > levelOf(x.r.qty + (x.r as Row & { sold: number }).sold, limitFor(x.r, x.r.variant), x.r.variant));
+  const hits = [...counted, ...doors];
   if (!hits.length) return 0;
-  await env.DB.batch(hits.map(({ r, level }) => env.DB.prepare(`UPDATE point_stock SET low_notified = ? WHERE point_id = ? AND product_id = ? AND variant = ?`)
+  if (counted.length) await env.DB.batch(counted.map(({ r, level }) => env.DB.prepare(`UPDATE point_stock SET low_notified = ? WHERE point_id = ? AND product_id = ? AND variant = ?`)
     .bind(level, r.point_id, r.product_id, r.variant)));
 
-  const bySupplier = new Map<number, typeof hits>();
-  for (const h of hits) if (h.r.owner_tg_id) bySupplier.set(h.r.owner_tg_id, [...(bySupplier.get(h.r.owner_tg_id) ?? []), h]);
-  for (const [chat, hs] of bySupplier) {
-    const lg = hs[0].r.lang === "ru" ? "ru" : "uz";
+  const bySupplier = new Map<string, typeof hits>();
+  for (const h of hits) bySupplier.set(h.r.supplier_id, [...(bySupplier.get(h.r.supplier_id) ?? []), h]);
+  for (const [sid, hs] of bySupplier) for (const { id: chat, lang: lg } of await bakeryChats(env, sid)) {
     const line = ({ r, level }: (typeof hs)[number]) => {
       const left = r.variant === "kg" ? `${r.qty} ${lg === "ru" ? "г" : "g"}` : `${r.qty} ${T.unit[r.variant][lg]}`;
-      return `${level === 2 ? T.out[lg] : T.low[lg]} ${esc(json<L>(r.ptname, {})[lg] ?? r.point_id)} — ${esc(json<L>(r.pname, {})[lg] ?? r.product_id)} (${T.v[r.variant][lg]})${level === 2 ? "" : `: ${left}`}`;
+      return `${level === 2 ? T.out[lg] : T.low[lg]} ${nameIn(r.ptname, lg, r.point_id)} — ${nameIn(r.pname, lg, r.product_id)} (${T.v[r.variant][lg]})${level === 2 ? "" : `: ${left}`}`;
     };
-    await sendMessage(env, chat, hs.map(line).join("\n"), [[{ text: T.btn[lg], web_app: { url: `${env.SITE_ORIGIN}/partner/#book` } }]]);
+    await sendMessage(env, chat, hs.map(line).join("\n"), [[{ text: T.btn[lg], web_app: { url: `${env.SITE_ORIGIN}/partner/?s=map` } }]]);
   }
   return hits.length;
 }

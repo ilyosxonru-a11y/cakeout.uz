@@ -1,7 +1,8 @@
 // Product approval: suppliers submit photos + details, CakeOut approves before anything is listed.
 import type { Env } from "./env";
 import { json } from "./env";
-import { esc, fmtSum, sendMessage, tg } from "./telegram";
+import { bakeryChats } from "./staff";
+import { esc, fmtSum, nameIn, sendMessage, tg } from "./telegram";
 
 export const ALLERGENS = ["gluten", "milk", "eggs", "nuts", "sesame"] as const;
 export const CATEGORIES = ["cakes", "desserts", "cookies", "national"];
@@ -10,7 +11,7 @@ export const MAX_PHOTO_BYTES = 1_500_000; // the app resizes before upload; this
 
 type L = { uz?: string; ru?: string; en?: string };
 export type Composition = { ingredients: L; allergens: string[]; per100g?: { kcal: number; protein: number; fat: number; carbs: number } | null; weightG: number; portions: number };
-export type Submission = { category: string; name: L; description: L; price: number; weight?: string; preorder?: boolean; photos: string[]; composition: Composition; stock?: number | null; active?: boolean } & SaleOptions;
+export type Submission = { category: string; name: L; description: L; price: number; weight?: string; preorder?: boolean; photos: string[]; composition: Composition; stock?: number | null; active?: boolean; daily_limit?: number | null } & SaleOptions;
 
 /** How a product is sold: whole, by ready-cut portion, and/or by weight (price per kg). Not reviewed. */
 export type SaleOptions = { sell_whole?: boolean; sell_portion?: boolean; portion_price?: number | null; sell_kg?: boolean; kg_price?: number | null; shelf_hours?: number };
@@ -38,17 +39,19 @@ export const saleCols = (p: SaleOptions) => ({
 const isPhotoRef = (s: unknown) => typeof s === "string" && /^ph_[a-z0-9]{16}$/.test(s);
 const num = (v: unknown, max: number) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max;
 
-/** Everything CakeOut needs to judge a product. Returns an error code or null. */
-export function validateSubmission(p: Partial<Submission>): string | null {
+export const validPrice = (v: unknown) => Number.isInteger(v) && (v as number) > 0 && (v as number) <= 50_000_000;
+
+/** Everything CakeOut needs to judge a product. Returns an error code or null. `had` = photos the product already has. */
+export function validateSubmission(p: Partial<Submission>, had: string[] = []): string | null {
   if (!CATEGORIES.includes(p.category ?? "")) return "bad_category";
   if ((p.name?.uz ?? "").trim().length < 2) return "name_uz_required";
   // Upper limits keep the catalog, bot messages and the database sane.
   const tooLong = (o: L | undefined, max: number) => Object.values(o ?? {}).some((v) => typeof v === "string" && v.length > max);
   if (tooLong(p.name, 120) || tooLong(p.description, 2000) || tooLong(p.composition?.ingredients, 1500) || (p.weight ?? "").length > 40) return "text_too_long";
   if ((p.description?.uz ?? "").trim().length < 10) return "description_required";
-  if (!Number.isInteger(p.price) || (p.price as number) <= 0 || (p.price as number) > 50_000_000) return "bad_price";
+  if (!validPrice(p.price)) return "bad_price";
   if (!Array.isArray(p.photos) || p.photos.length < 1) return "photo_required";
-  if (p.photos.length > MAX_PHOTOS || !p.photos.every(isPhotoRef)) return "bad_photos";
+  if (p.photos.length > MAX_PHOTOS || !p.photos.every((x) => had.includes(x) || isPhotoRef(x))) return "bad_photos";
   const c = p.composition;
   if (!c || (c.ingredients?.uz ?? "").trim().length < 3) return "ingredients_required";
   if (!Array.isArray(c.allergens) || !c.allergens.every((a) => (ALLERGENS as readonly string[]).includes(a))) return "bad_allergens";
@@ -97,17 +100,15 @@ export async function decideReview(env: Env, productId: string, approve: boolean
     `UPDATE products SET review_status = ?, review_note = ?, reviewed_at = datetime('now') WHERE id = ? AND review_status = 'pending'`,
   ).bind(approve ? "approved" : "rejected", approve ? null : note.slice(0, 500) || null, productId).run();
   if (!r.meta.changes) return false;
-  const p = await env.DB.prepare(
-    `SELECT p.name, s.owner_tg_id, u.lang FROM products p JOIN suppliers s ON s.id = p.supplier_id LEFT JOIN users u ON u.tg_id = s.owner_tg_id WHERE p.id = ?`,
-  ).bind(productId).first<{ name: string; owner_tg_id: number | null; lang: string | null }>();
-  if (p?.owner_tg_id) {
-    const n = esc(json<L>(p.name, {}).uz ?? "");
-    const ru = p.lang === "ru";
+  const p = await env.DB.prepare(`SELECT name, supplier_id FROM products WHERE id = ?`).bind(productId).first<{ name: string; supplier_id: string }>();
+  for (const chat of p ? await bakeryChats(env, p.supplier_id) : []) {
+    const n = nameIn(p!.name, "uz");
+    const ru = chat.lang === "ru";
     const text = approve
       ? (ru ? `✅ Товар «${n}» одобрен и появился в меню CakeOut. Можно готовить!` : `✅ «${n}» tasdiqlandi va CakeOut menyusiga qo'shildi. Tayyorlashingiz mumkin!`)
       : (ru ? `✖️ Товар «${n}» не одобрен.` : `✖️ «${n}» tasdiqlanmadi.`) + (note ? `\n\n💬 ${esc(note)}` : "") +
         (ru ? "\n\nИсправьте и отправьте снова в приложении партнёра." : "\n\nTuzatib, hamkor ilovasida qayta yuboring.");
-    await sendMessage(env, p.owner_tg_id, text, [[{ text: ru ? "🧁 Приложение партнёра" : "🧁 Hamkor ilovasi", web_app: { url: `${env.SITE_ORIGIN}/partner/#menu` } }]]);
+    await sendMessage(env, chat.id, text, [[{ text: ru ? "🧁 Приложение партнёра" : "🧁 Hamkor ilovasi", web_app: { url: `${env.SITE_ORIGIN}/partner/?s=menu` } }]]);
   }
   return true;
 }

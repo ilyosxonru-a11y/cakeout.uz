@@ -1,6 +1,6 @@
 # API reference
 
-Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't edit by hand. 108 routes.
+Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't edit by hand. 123 routes.
 
 - Base address: production `https://cakeout-api.cakeout-api.workers.dev`, staging `https://cakeout-api-staging.cakeout-api.workers.dev`.
 - JSON in and out. Signed-in calls send `Authorization: Bearer <session>` (from `/auth/telegram` or `/auth/webapp`).
@@ -69,6 +69,7 @@ Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't e
 | POST | `/admin/lockers/devices` | admin |
 | DELETE | `/admin/lockers/devices/:id` | admin |
 | POST | `/admin/orders/:id/pickup/reissue` | admin |
+| POST | `/admin/orders/watch` | admin |
 | GET | `/admin/suppliers` | admin |
 | POST | `/admin/suppliers/:id/:action (approve / reject / pause)` | admin |
 | GET | `/admin/settings` | admin |
@@ -78,6 +79,7 @@ Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't e
 | PUT | `/admin/pilot` | admin |
 | POST | `/admin/points` | admin |
 | PATCH | `/admin/points/:id` | admin |
+| POST | `/admin/points/:id/load-code` | admin |
 | POST | `/admin/regions` | admin |
 | PUT | `/admin/points/:id/owner` | admin |
 | PUT | `/admin/points/:id/contract` | admin |
@@ -116,6 +118,12 @@ Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't e
 |---|---|---|
 | GET | `/payments/methods` | public |
 
+## /pickup-days
+
+| Method | Path | Who |
+|---|---|---|
+| GET | `/pickup-days` | public |
+
 ## /stock
 
 | Method | Path | Who |
@@ -151,6 +159,17 @@ Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't e
 | GET | `/provider/suborders` | supplier owner or staff |
 | GET | `/provider/orders` | supplier owner or staff |
 | PATCH | `/provider/orders/:id` | supplier owner or staff |
+| GET | `/provider/home` | supplier owner or staff |
+| GET | `/provider/fridges/:id` | supplier owner or staff |
+| POST | `/provider/fridges/:id/check` | supplier owner or staff |
+| POST | `/provider/fridges/:id/open` | supplier owner or staff |
+| POST | `/provider/items/:id/closed` | supplier owner or staff |
+| POST | `/provider/items/:id/cancel` | supplier owner or staff |
+| POST | `/provider/items/:id/take-out` | supplier owner or staff |
+| PATCH | `/provider/settings` | supplier owner or staff |
+| POST | `/provider/test-bakery` | signed in |
+| POST | `/provider/play` | supplier owner or staff |
+| GET | `/provider/sales` | supplier owner |
 
 ## /locker
 
@@ -200,4 +219,5 @@ Generated from `apps/api/src/index.ts` by `scripts/gen-api-docs.mjs` — don't e
 
 | Method | Path | Who |
 |---|---|---|
+| POST | `/tg/connect` | public |
 | POST | `/tg/webhook` | Telegram (secret header) |

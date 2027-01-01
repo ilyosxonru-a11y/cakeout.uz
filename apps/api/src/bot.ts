@@ -1,12 +1,11 @@
 // Telegram webhook: /start (+ deep links), Telegram Payments (Click / Payme / Uzum), supplier buttons.
 import { confirmLogin, loginChoices } from "./applogin";
-import type { Env } from "./env";
+import { isAdminId, isTestSite, type Env } from "./env";
 import { paymentEvent } from "./payments";
 import { holdExpired } from "./providers";
-import { claimStaff } from "./staff";
-import { isAdminId } from "./env";
+import { bakeryChats, claimStaff } from "./staff";
 import { onPaid, setSupplierStatus, type SupplierStatus } from "./orders";
-import { esc, fmtSum, sendMessage, tg } from "./telegram";
+import { esc, fmtSum, plainName, sendMessage, tg } from "./telegram";
 import { claimOwner } from "./owners";
 import { decideReview } from "./review";
 
@@ -116,8 +115,7 @@ export async function handleUpdate(env: Env, u: Update) {
     const cq = u.callback_query;
     const [act, orderId, supplierId] = cq.data!.split(":");
     const map: Record<string, SupplierStatus> = { acc: "accepted", rej: "rejected", rdy: "ready" };
-    const owner = await env.DB.prepare(`SELECT owner_tg_id FROM suppliers WHERE id = ?`).bind(supplierId ?? "").first<{ owner_tg_id: number | null }>();
-    if (!map[act] || !owner || owner.owner_tg_id !== cq.from.id) {
+    if (!map[act] || !(await bakeryChats(env, supplierId ?? "")).some((p) => p.id === cq.from.id)) { // the owner or staff of that bakery
       await tg(env, "answerCallbackQuery", { callback_query_id: cq.id, text: L.notYours[lang(cq.from)], show_alert: true });
       return;
     }
@@ -180,7 +178,7 @@ export async function handleUpdate(env: Env, u: Update) {
         await sendMessage(env, m.chat.id, fill(L.noPay[lg], { method: METHOD_NAME[o.pay_method as keyof typeof METHOD_NAME], id: o.id }));
         return;
       }
-      const point = (JSON.parse(o.point_name) as Record<string, string>)[lg] ?? "";
+      const point = plainName(o.point_name, lg);
       await tg(env, "sendInvoice", {
         chat_id: m.chat.id,
         title: fill(L.invoiceTitle[lg], { id: o.id }),
@@ -192,7 +190,10 @@ export async function handleUpdate(env: Env, u: Update) {
       });
       return;
     }
-    await sendMessage(env, m.chat.id, L.welcome[lg], [[{ text: L.open[lg], web_app: { url: `${env.SITE_ORIGIN}/app/` } }]]);
+    await sendMessage(env, m.chat.id, L.welcome[lg], [
+      [{ text: L.open[lg], web_app: { url: `${env.SITE_ORIGIN}/app/` } }],
+      ...(isTestSite(env) ? [[{ text: L.partnerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/partner/` } }]] : []), // testers try both apps
+    ]);
     return;
   }
 
@@ -209,6 +210,26 @@ export async function handleUpdate(env: Env, u: Update) {
     await sendMessage(env, m.chat.id, L.help[lg], [[{ text: L.open[lg], web_app: { url: `${env.SITE_ORIGIN}/app/` } }], [{ text: L.partnerBtn[lg], web_app: { url: `${env.SITE_ORIGIN}/partner/` } }]]);
     return;
   }
+}
+
+/**
+ * Points the bot at this server and fills in its command menu. Refuses when the token is of another bot than BOT_USERNAME:
+ * a mixed-up token must never move the live bot to the test site.
+ */
+export async function connectBot(env: Env, url: string): Promise<{ ok: boolean; url: string; bot?: string; error?: string }> {
+  const me = await tg<{ username: string }>(env, "getMe", {});
+  if (me && me.username.toLowerCase() !== env.BOT_USERNAME.toLowerCase()) return { ok: false, url, bot: me.username, error: "wrong_bot" };
+  const r = await tg(env, "setWebhook", { url, secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query", "pre_checkout_query"] });
+  // Command menu in the bot (Uzbek by default, Russian for people whose Telegram is in Russian).
+  await tg(env, "setMyCommands", { commands: [
+    { command: "start", description: "Bosh menyu" }, { command: "partner", description: "Hamkor ilovasi (qandolatchilar uchun)" }, { command: "owner", description: "Muzlatkich egasi kabineti" }, { command: "help", description: "Yordam" },
+  ] });
+  await tg(env, "setMyCommands", { language_code: "ru", commands: [
+    { command: "start", description: "Главное меню" }, { command: "partner", description: "Приложение партнёра (для кондитеров)" }, { command: "owner", description: "Кабинет владельца холодильника" }, { command: "help", description: "Помощь" },
+  ] });
+  // The live bot's menu button is set in @BotFather; the test bot gets it here.
+  if (isTestSite(env)) await tg(env, "setChatMenuButton", { menu_button: { type: "web_app", text: "CakeOut", web_app: { url: `${env.SITE_ORIGIN}/app/` } } });
+  return { ok: r !== null || env.TG_DRY_RUN === "1", url, bot: me?.username };
 }
 
 /** Short summary line used by admin notifications. */
