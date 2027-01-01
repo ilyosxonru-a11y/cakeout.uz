@@ -11,7 +11,7 @@ import { bakeList, trips } from "../work";
 
 export function Today() {
   const { lang } = useStore();
-  const { home, tx, go, sheet, run, loadHome, answer, due, placeOf, nameOf, busy, owner, products, loadProducts } = useBaker();
+  const { home, tx, go, sheet, run, loadHome, answer, due, placeOf, nameOf, busy, owner, products, loadProducts, telegram } = useBaker();
   const { fresh } = useOrders();
   const { kind, weight, sum, what, amount } = useWords();
   const h = home!, b = h.bakery, o = fresh[0], bake = bakeList(h.open, h.today), go_ = trips(h).filter((t) => t.n).sort((x, y) => y.n - x.n);
@@ -49,7 +49,7 @@ export function Today() {
           </button>
           <div className="ba-acts"><button className="ca-btn" disabled={busy} onClick={() => answer(o, "accepted")}><Ico n="check" size={20} w={2.8} />{tx("accept")}</button><button className="ca-btn soft" disabled={busy} onClick={() => sheet("reject", o.id)}>{tx("reject")}</button></div>
         </section>
-      ) : <p className="ca-good">{tx("answered")}</p>}
+      ) : <p className="ca-good">{tx(telegram ? "answered" : "answeredHere")}</p>}
 
       {(bake.length ? bake : [{ day: h.tomorrow, items: [], n: 0 }]).map((d) => (
         <section key={d.day}>
