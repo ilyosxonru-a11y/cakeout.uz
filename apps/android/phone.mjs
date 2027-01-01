@@ -24,10 +24,12 @@ export async function connect(app, [device = "emulator-5554", shots] = process.a
   let n = 0;
   const js = (expression) => new Promise((ok, no) => {
     const id = ++n;
-    const got = (e) => { const m = JSON.parse(e.data); if (m.id !== id) return; ws.removeEventListener("message", got); m.result.exceptionDetails ? no(new Error(m.result.exceptionDetails.exception?.description)) : ok(m.result.result.value); };
+    const got = (e) => { const m = JSON.parse(e.data); if (m.id !== id) return; ws.removeEventListener("message", got); if (m.error) return no(new Error(m.error.message)); m.result.exceptionDetails ? no(new Error(m.result.exceptionDetails.exception?.description)) : ok(m.result.result.value); };
     ws.addEventListener("message", got);
     ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
   });
+  const loaded = async () => { for (let i = 0; i < 80 && !(await js(`location.href!=="about:blank"&&document.readyState==="complete"`).catch(() => false)); i++) await wait(250); };
+  await loaded();
   const has = (text) => js(`document.body.innerText.includes(${JSON.stringify(text)})`);
   /** Waits for a button with this text, then presses it. */
   const press = async (text, within = "document") => {
@@ -42,7 +44,7 @@ export async function connect(app, [device = "emulator-5554", shots] = process.a
   /** The app on screen now, e.g. Telegram after a link. */
   const front = () => adb("shell", "dumpsys", "activity", "activities").toString().match(/topResumedActivity=.* (\S+\/\S+)/)?.[1];
   /** Starts again as somebody new, in Uzbek. */
-  const fresh = async (path) => { await js(`for(const k of ["co.token","co.user","co.cart","co.cake"])localStorage.removeItem(k);localStorage.setItem("co.lang",'"uz"');location.replace(${JSON.stringify(path)})`); await wait(2500); };
+  const fresh = async (path) => { await js(`for(const k of ["co.token","co.user","co.cart","co.cake"])localStorage.removeItem(k);localStorage.setItem("co.lang",'"uz"');location.replace(${JSON.stringify(path)})`); await wait(1500); await loaded(); };
   console.log(`App: ${(await js("navigator.userAgent")).match(/CakeOutApp\S*/)?.[0]}`);
   return { adb, wait, open, js, has, press, until, shot, front, fresh };
 }
